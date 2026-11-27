@@ -475,6 +475,8 @@ void UEditorEngine::InitPanels()
 	EditorWorld->GetMainCamera()->GetCameraComponent()->SetExternalInputManaged(true);
 
 	OutlinerPanel = LevelEditorTab->AddPanel<FOutlinerPanel>();
+	LandScapePanel = LevelEditorTab->AddPanel<FLandScapePanel>();
+	LevelEditorTab->SetLandScapePanel(LandScapePanel);
 	OutlinerPanel->SetWorld(GetActiveWorld());
 	// 선택 상태는 Selection 하나가 가진다. 패널, 기즈모, 외곽선은 그 변경을 따라간다.
 	OutlinerPanel->SetSelection(&Selection);

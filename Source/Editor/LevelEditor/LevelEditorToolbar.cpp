@@ -27,9 +27,45 @@ namespace
 		DL->ChannelsMerge();
 	}
 
-	// [아이콘][라벨][v] 드롭다운 버튼. 높이는 Play 그룹 버튼과 맞춘다.
-	// Badge는 아이콘 위에 겹치는 흰색 마스크 이미지로, 테마 강조색으로 칠한다(예: Add의 + 표시).
-	bool DropdownButton(const char* Id, const char* Icon, const char* Label, const char* Badge = nullptr)
+	void DrawModeIcon(ImDrawList* DL, ImVec2 Center, float IconSide, ELevelEditorMode Mode, ImU32 Color)
+	{
+		if (Mode == ELevelEditorMode::Select)
+		{
+			// ViewportToolbar의 SelectCursor와 동일한 선택 커서 화살표 글리프
+			const float S = IconSide * 0.375f;
+			const ImVec2 Tip{Center.x - S * 0.55f, Center.y - S * 0.90f};
+			const ImVec2 LeftBottom{Center.x - S * 0.55f, Center.y + S * 0.70f};
+			const ImVec2 RightWing{Center.x + S * 0.65f, Center.y + S * 0.15f};
+			DL->AddTriangleFilled(Tip, LeftBottom, RightWing, Color);
+			DL->AddQuadFilled(
+			    {Center.x - S * 0.15f, Center.y + S * 0.42f},
+			    {Center.x + S * 0.18f, Center.y + S * 0.28f},
+			    {Center.x + S * 0.46f, Center.y + S * 0.90f},
+			    {Center.x + S * 0.16f, Center.y + S * 1.02f},
+			    Color);
+			return;
+		}
+
+		// Landscape 지형(이중 산봉우리) 글리프
+		const float HalfW = IconSide * 0.42f;
+		const float BottomY = Center.y + IconSide * 0.30f;
+		const float PeakLeftY = Center.y - IconSide * 0.32f;
+		const float PeakRightY = Center.y - IconSide * 0.16f;
+		DL->AddTriangleFilled(
+		    {Center.x - HalfW, BottomY},
+		    {Center.x - HalfW * 0.25f, PeakLeftY},
+		    {Center.x + HalfW * 0.45f, BottomY},
+		    Color);
+		DL->AddTriangleFilled(
+		    {Center.x - HalfW * 0.05f, BottomY},
+		    {Center.x + HalfW * 0.50f, PeakRightY},
+		    {Center.x + HalfW, BottomY},
+		    EditorColor::WithAlpha(Color, 200));
+	}
+
+	// [아이콘][라벨][v] 공용 드롭다운 버튼. 높이는 Play 그룹 버튼과 맞춘다.
+	template <typename TDrawIcon>
+	bool DrawDropdownButton(const char* Id, const char* Label, TDrawIcon&& DrawIcon)
 	{
 		const float Height = EditorCommandUI::GetToolbarButtonSize().y;
 		const float IconSide = EditorStyle::Scale(20.0f);
@@ -45,12 +81,7 @@ namespace
 		ImDrawList* DL = ImGui::GetWindowDrawList();
 		const float CenterY = Pos.y + Height * 0.5f;
 		float X = Pos.x + Pad;
-		if (const ImTextureID Texture = ViewportToolbarWidgets::GetIcon(Icon); Texture != ImTextureID_Invalid)
-			DL->AddImage(Texture, {X, CenterY - IconSide * 0.5f}, {X + IconSide, CenterY + IconSide * 0.5f},
-			             {0, 0}, {1, 1}, EditorColor::TextSecondary);
-		if (const ImTextureID BadgeTexture = ViewportToolbarWidgets::GetIcon(Badge); BadgeTexture != ImTextureID_Invalid)
-			DL->AddImage(BadgeTexture, {X, CenterY - IconSide * 0.5f}, {X + IconSide, CenterY + IconSide * 0.5f},
-			             {0, 0}, {1, 1}, EditorColor::AccentBright);
+		DrawIcon(DL, X, CenterY, IconSide);
 		X += IconSide;
 		const ImU32 TextColor = ImGui::GetColorU32(ImGuiCol_Text);
 		if (Label)
@@ -60,6 +91,69 @@ namespace
 			X += ImGui::CalcTextSize(Label).x;
 		}
 		ViewportToolbarWidgets::DrawChevron(DL, {X + Gap + Chevron * 0.5f, CenterY}, Chevron, TextColor);
+		return bClicked;
+	}
+
+	// Badge는 아이콘 위에 겹치는 흰색 마스크 이미지로, 테마 강조색으로 칠한다(예: Add의 + 표시).
+	bool DropdownButton(const char* Id, const char* Icon, const char* Label, const char* Badge = nullptr)
+	{
+		return DrawDropdownButton(Id, Label, [Icon, Badge](ImDrawList* DL, float X, float CenterY, float IconSide)
+		{
+			if (const ImTextureID Texture = ViewportToolbarWidgets::GetIcon(Icon); Texture != ImTextureID_Invalid)
+				DL->AddImage(Texture, {X, CenterY - IconSide * 0.5f}, {X + IconSide, CenterY + IconSide * 0.5f},
+				             {0, 0}, {1, 1}, EditorColor::TextSecondary);
+			if (const ImTextureID BadgeTexture = ViewportToolbarWidgets::GetIcon(Badge); BadgeTexture != ImTextureID_Invalid)
+				DL->AddImage(BadgeTexture, {X, CenterY - IconSide * 0.5f}, {X + IconSide, CenterY + IconSide * 0.5f},
+				             {0, 0}, {1, 1}, EditorColor::AccentBright);
+		});
+	}
+
+	const char* GetEditorModeLabel(ELevelEditorMode Mode)
+	{
+		switch (Mode)
+		{
+		case ELevelEditorMode::Select:
+			return "Select Mode";
+		case ELevelEditorMode::LandScape:
+			return "Landscape";
+		default:
+			return "Select Mode";
+		}
+	}
+
+	bool DrawModeMenuItem(ELevelEditorMode Mode, const char* ShortcutLabel, bool bSelected)
+	{
+		const char* Label = GetEditorModeLabel(Mode);
+		const float Height = ImGui::GetFrameHeight();
+		const float Indent = EditorStyle::Scale(22.0f);
+		const float IconSide = EditorStyle::Scale(16.0f);
+		const float Gap = EditorStyle::Scale(8.0f);
+		const float ShortcutWidth = ShortcutLabel ? ImGui::CalcTextSize(ShortcutLabel).x + Gap * 2.0f : 0.0f;
+		const float Needed = Indent + IconSide + Gap + ImGui::CalcTextSize(Label).x + ShortcutWidth + EditorStyle::Scale(12.0f);
+		const float ItemWidth = std::max(Needed, ImGui::GetContentRegionAvail().x);
+		const ImVec2 Pos = ImGui::GetCursorScreenPos();
+
+		ImGui::PushID(static_cast<int>(Mode));
+		const bool bClicked = ImGui::Selectable("##ModeItem", false, ImGuiSelectableFlags_None, {ItemWidth, Height});
+		ImGui::PopID();
+
+		ImDrawList* DL = ImGui::GetWindowDrawList();
+		const float CenterY = Pos.y + Height * 0.5f;
+		const float MarkX = Pos.x + EditorStyle::Scale(9.0f);
+		DL->AddCircleFilled({MarkX, CenterY}, EditorStyle::Scale(3.0f),
+		                    bSelected ? EditorColor::TextPrimary : EditorColor::BorderStrong);
+
+		const float IconCenterX = Pos.x + Indent + IconSide * 0.5f;
+		DrawModeIcon(DL, {IconCenterX, CenterY}, IconSide, Mode, EditorColor::TextSecondary);
+
+		const float LabelX = Pos.x + Indent + IconSide + Gap;
+		DL->AddText({LabelX, CenterY - ImGui::GetTextLineHeight() * 0.5f}, ImGui::GetColorU32(ImGuiCol_Text), Label);
+
+		if (ShortcutLabel)
+		{
+			const float RightX = Pos.x + ItemWidth - ImGui::CalcTextSize(ShortcutLabel).x - EditorStyle::Scale(6.0f);
+			DL->AddText({RightX, CenterY - ImGui::GetTextLineHeight() * 0.5f}, EditorColor::TextMuted, ShortcutLabel);
+		}
 		return bClicked;
 	}
 
@@ -76,12 +170,52 @@ void FLevelEditorToolbar::Draw()
 
 	if (bOpen)
 	{
+		if (GetEditorMode && SetEditorMode)
+		{
+			DrawModeGroup();
+			ImGui::SameLine(0.0f, EditorStyle::Scale(16.0f));
+		}
 		DrawPlacementGroup();
 		ImGui::SameLine(0.0f, EditorStyle::Scale(16.0f));
 		DrawPlayGroup();
 	}
 	ImGui::EndChild(); // Begin 결과와 관계없이 항상 EndChild
 	ImGui::PopStyleVar(2);
+}
+
+void FLevelEditorToolbar::DrawModeGroup()
+{
+	const ELevelEditorMode CurrentMode = GetEditorMode();
+	const bool bLandscapeActive = (CurrentMode == ELevelEditorMode::LandScape);
+
+	BeginToolbarGroup();
+	EditorStyle::PushSelectedButton(bLandscapeActive);
+	if (DrawDropdownButton("##EditorMode", GetEditorModeLabel(CurrentMode),
+	                       [CurrentMode](ImDrawList* DL, float X, float CenterY, float IconSide)
+	                       {
+		                       const ImU32 IconColor = (CurrentMode == ELevelEditorMode::LandScape)
+		                                                   ? EditorColor::TextOnAccent
+		                                                   : EditorColor::TextSecondary;
+		                       DrawModeIcon(DL, {X + IconSide * 0.5f, CenterY}, IconSide, CurrentMode, IconColor);
+	                       }))
+	{
+		ImGui::OpenPopup("LevelEditorModePopup");
+	}
+	EditorStyle::PopSelectedButton(bLandscapeActive);
+	const EditorStyle::FPopupAnchor ModeAnchor = EditorStyle::LastItemAnchor();
+	if (ImGui::IsItemHovered() && !ImGui::IsPopupOpen("LevelEditorModePopup"))
+		ImGui::SetTooltip("Editor Mode (Shift+1: Select Mode, Shift+2: Landscape)");
+	EndToolbarGroup();
+
+	if (EditorStyle::BeginButtonPopup("LevelEditorModePopup", ModeAnchor, EditorStyle::Scale(200.0f)))
+	{
+		ViewportToolbarWidgets::SectionHeader("Modes");
+		if (DrawModeMenuItem(ELevelEditorMode::Select, "Shift+1", CurrentMode == ELevelEditorMode::Select))
+			SetEditorMode(ELevelEditorMode::Select);
+		if (DrawModeMenuItem(ELevelEditorMode::LandScape, "Shift+2", CurrentMode == ELevelEditorMode::LandScape))
+			SetEditorMode(ELevelEditorMode::LandScape);
+		ImGui::EndPopup();
+	}
 }
 
 void FLevelEditorToolbar::DrawPlacementGroup()

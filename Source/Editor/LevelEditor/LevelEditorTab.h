@@ -8,6 +8,7 @@
 
 class FContentDrawerPanel;
 class FOutputLogPanel;
+class FLandScapePanel;
 
 class FLevelEditorTab : public IEditorTab
 {
@@ -19,7 +20,7 @@ public:
 	bool HasFocusedSubWindow() const override { return BottomBar.IsFocused() || EditorDock::HasFocusedPanel(Panels); }
 	void DrawMenuBar() override;
 	// 패널 배치는 FImGuiRenderer가 엔진 기본 imgui.ini를 다시 읽어 되돌린다.
-	void ResetLayout() override { EditorDock::ReopenPanels(Panels); }
+	void ResetLayout() override;
 
 	TDelegate<> OnNewScene;
 	TDelegate<> OnOpenScene;
@@ -30,6 +31,7 @@ public:
 	TDelegate<EFbxImportMode> OnImportFbx;
 	TDelegate<> OnPackageGame;
 	TDelegate<const FString&> OnLevelLoaded;
+	TDelegate<ELevelEditorMode> OnEditorModeChanged;
 
 	void SetIsPackagingQuery(std::function<bool()> InQuery) { IsPackaging = std::move(InQuery); }
 	void SetUndoQueries(std::function<bool()> InCanUndo, std::function<bool()> InCanRedo,
@@ -65,6 +67,9 @@ public:
 	{
 		BottomBar.SetPanels(InContentDrawer, InOutputLog);
 	}
+	void SetLandScapePanel(FLandScapePanel* InLandScapePanel);
+	ELevelEditorMode GetEditorMode() const { return CurrentMode; }
+	void SetEditorMode(ELevelEditorMode InMode);
 
 private:
 	std::function<bool()> IsPackaging;
@@ -75,6 +80,8 @@ private:
 	FLevelEditorToolbar Toolbar;
 	TArray<TUniquePtr<IEditorPanel>> Panels;
 	FBottomDrawerBar BottomBar;
+	FLandScapePanel* LandScapePanel = nullptr;
+	ELevelEditorMode CurrentMode = ELevelEditorMode::Select;
 	bool bUseDockSpace = true;
 	bool bPassthruCentralNode = false;
 

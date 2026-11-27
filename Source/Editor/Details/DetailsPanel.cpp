@@ -3814,6 +3814,11 @@ namespace FPropertyEditor
 		return DrawRotatorAsXYZ(Label, Rotator);
 	}
 
+	bool DrawMaterialSlot(UMaterial* Current, const char* Id, const std::function<void(UMaterial*)>& OnPick)
+	{
+		return DrawMaterialAssetSlot(Current, Id, OnPick);
+	}
+
 	bool DrawCollisionSettings(UObject* Owner, FBodyInstance& Body, bool bReadOnly, ImFont* CustomFont)
 	{
 		const UScriptStruct& Struct = *FBodyInstance::StaticStruct();

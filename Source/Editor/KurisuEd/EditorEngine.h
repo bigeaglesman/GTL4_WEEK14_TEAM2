@@ -32,6 +32,7 @@
 #include "Editor/Rendering/Outline.h"
 #include "Editor/Rendering/OutLineRenderer.h"
 #include "Editor/Outliner/OutlinerPanel.h"
+#include "Editor/LandScape/LandScapePanel.h"
 #include "Editor/KurisuEd/EditorSelection.h"
 
 #include "PlayInEditorDataTypes.h"
@@ -213,6 +214,7 @@ private:
 	int32 SingleViewportIndex = 0;
 	TArray<FEditorViewportClient*> AllViewportClients;
 	FOutlinerPanel* OutlinerPanel = nullptr;
+	FLandScapePanel* LandScapePanel = nullptr;
 	FEditorSelection Selection;
 	FContentDrawerPanel* ContentDrawerPanel = nullptr;
 
