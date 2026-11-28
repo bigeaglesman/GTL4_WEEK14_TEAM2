@@ -23,6 +23,21 @@ struct FGpuSkinVertex
 };
 static_assert(sizeof(FGpuSkinVertex) == 96);
 
+// 랜드스케이프 정점 (12B). FVertex(64B)의 1/5 크기다.
+// 위치 x, y는 컴포넌트 안의 격자 번호, z는 하이트맵 16bit 값 그대로 담고 셰이더가 높이로 바꾼다.
+// 노멀은 높이장이라 z가 항상 양수이므로 x, y만 8bit로 담고 z는 셰이더가 sqrt(1 - x^2 - y^2)로 복원한다.
+struct FLandscapeVertex
+{
+	uint16 GridX = 0;              // 0   R16G16B16A16_UINT (POSITION)
+	uint16 GridY = 0;              // 2
+	uint16 Height = 32768;         // 4   하이트맵 원본 값
+	uint16 ComponentSizeQuads = 1; // 6   UV = 격자 번호 / 이 값
+	int8 NormalX = 0;              // 8   R8G8B8A8_SNORM (NORMAL)
+	int8 NormalY = 0;              // 9
+	int8 Padding[2] = {};          // 10
+};
+static_assert(sizeof(FLandscapeVertex) == 12);
+
 // Transform0~2 = 파티클 World 행렬(row-vector)의 열 0~2, w에 이동값
 struct FParticleMeshInstance
 {

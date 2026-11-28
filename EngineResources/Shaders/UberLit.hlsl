@@ -367,6 +367,8 @@ VS_OUT Uber_VS(FVertexFactoryInput Input)
 #if VF_GPU_SKIN
         const uint Bone = (uint)(ShadowFlags.y - 0.5f);   // 본 번호 + 1로 실은 값을 되돌린다
         Output.BoneWeight = GpuSkinWeightForBone(Input.BlendIndices, Input.BlendWeights, Bone);
+#elif VF_LANDSCAPE
+        Output.BoneWeight = 0.0f;   // 랜드스케이프 정점에는 색(웨이트)이 없다
 #else
         Output.BoneWeight = Input.Color.r;
 #endif

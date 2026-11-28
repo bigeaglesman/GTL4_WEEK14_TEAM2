@@ -1,0 +1,451 @@
+#include "EnginePCH.h"
+#include "Editor/LandScape/LandScapePanel.h"
+#include "Editor/LandScape/EdModeLandscape.h"
+
+#include "Core/EngineLog.h"
+#include "Core/Misc/Paths.h"
+#include "Editor/Details/PropertyEditor.h"
+#include "Editor/EditorUI/EditorStyle.h"
+#include <stb_image.h>
+#include <commdlg.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+
+namespace
+{
+	constexpr int32 GSectionSizeOptions[] = {7, 15, 31, 63, 127, 255};
+	constexpr int32 GSectionsPerComponentOptions[] = {1, 2};
+	// RAW 해상도 후보로 인정할 최대 가로:세로 비율. 이보다 길쭉한 조합은 하이트맵으로 보지 않는다.
+	constexpr uint64 GMaxRawAspectRatio = 4;
+}
+
+bool FLandScapePanel::Init()
+{
+	return true;
+}
+
+void FLandScapePanel::Tick(float DeltaTime)
+{
+}
+
+void FLandScapePanel::OnRender()
+{
+	if (!IsOpen())
+	{
+		bFocused = false;
+		if (EdMode)
+		{
+			EdMode->SetNewLandscapePreviewVisible(false);
+		}
+		return;
+	}
+
+	ImGui::SetNextWindowSize(ImVec2(EditorStyle::Scale(360.0f), EditorStyle::Scale(640.0f)), ImGuiCond_FirstUseEver);
+	ImGui::Begin(GetPanelName(), GetOpenFlag());
+	bFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+
+	if (!EdMode)
+	{
+		ImGui::TextDisabled("Landscape 에디터 모드가 연결되지 않았다.");
+		ImGui::End();
+		return;
+	}
+
+	DrawModeBar();
+	ImGui::Separator();
+
+	// 언리얼처럼 "관리 > 신규" 화면에 있는 동안 뷰포트에 만들어질 영역을 보여 준다
+	EdMode->SetNewLandscapePreviewVisible(CurrentMode == ELandscapeMode::Manage &&
+	                                      CurrentManageTool == ELandscapeManageTool::New);
+
+	switch (CurrentMode)
+	{
+	case ELandscapeMode::Manage:
+		DrawManageSection();
+		break;
+	case ELandscapeMode::Sculpt:
+		ImGui::TextDisabled("스컬프팅 모드는 준비 중이다.");
+		break;
+	case ELandscapeMode::Paint:
+		ImGui::TextDisabled("페인트 모드는 준비 중이다.");
+		break;
+	}
+
+	ImGui::End();
+}
+
+void FLandScapePanel::DrawModeBar()
+{
+	const float ButtonWidth = EditorStyle::Scale(84.0f);
+	const float ButtonHeight = EditorStyle::Scale(26.0f);
+
+	auto DrawModeButton = [&](const char* Label, ELandscapeMode Mode)
+	{
+		const bool bSelected = (CurrentMode == Mode);
+		EditorStyle::PushSelectedButton(bSelected);
+		if (ImGui::Button(Label, ImVec2(ButtonWidth, ButtonHeight)))
+		{
+			CurrentMode = Mode;
+		}
+		EditorStyle::PopSelectedButton(bSelected);
+	};
+
+	DrawModeButton("관리", ELandscapeMode::Manage);
+	ImGui::SameLine();
+	DrawModeButton("스컬프팅", ELandscapeMode::Sculpt);
+	ImGui::SameLine();
+	DrawModeButton("페인트", ELandscapeMode::Paint);
+}
+
+void FLandScapePanel::DrawManageSection()
+{
+	const bool bNewSelected = (CurrentManageTool == ELandscapeManageTool::New);
+	EditorStyle::PushSelectedButton(bNewSelected);
+	if (ImGui::Button("신규", ImVec2(EditorStyle::Scale(64.0f), EditorStyle::Scale(36.0f))))
+	{
+		CurrentManageTool = ELandscapeManageTool::New;
+	}
+	EditorStyle::PopSelectedButton(bNewSelected);
+
+	ImGui::Separator();
+
+	if (CurrentManageTool == ELandscapeManageTool::New)
+	{
+		DrawNewLandscapeSection();
+	}
+}
+
+void FLandScapePanel::DrawNewLandscapeSection()
+{
+	if (!ImGui::CollapsingHeader("새 랜드스케이프", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		return;
+	}
+
+	FLandscapeImportSettings& Settings = EdMode->GetUISettings();
+
+	const float SubTabWidth = EditorStyle::Scale(116.0f);
+	const float SubTabHeight = EditorStyle::Scale(24.0f);
+	const float TotalSubTabWidth = SubTabWidth * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+	const float AvailX = ImGui::GetContentRegionAvail().x;
+	if (AvailX > TotalSubTabWidth)
+	{
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (AvailX - TotalSubTabWidth) * 0.5f);
+	}
+
+	auto DrawSubTab = [&](const char* Label, ELandscapeCreateSubTab Tab)
+	{
+		const bool bSelected = (CurrentCreateSubTab == Tab);
+		EditorStyle::PushSelectedButton(bSelected);
+		if (ImGui::Button(Label, ImVec2(SubTabWidth, SubTabHeight)))
+		{
+			CurrentCreateSubTab = Tab;
+		}
+		EditorStyle::PopSelectedButton(bSelected);
+	};
+
+	DrawSubTab("새로 생성", ELandscapeCreateSubTab::CreateNew);
+	ImGui::SameLine();
+	DrawSubTab("파일에서 임포트", ELandscapeCreateSubTab::ImportFromFile);
+
+	ImGui::Spacing();
+
+	if (FPropertyEditor::BeginPropertyGrid("LandscapeNewGrid"))
+	{
+		if (CurrentCreateSubTab == ELandscapeCreateSubTab::ImportFromFile)
+		{
+			// 하이트맵 파일
+			DrawPropertyLabel("하이트맵 파일");
+			const float BrowseWidth = EditorStyle::Scale(30.0f);
+			const float SpacingX = ImGui::GetStyle().ItemSpacing.x;
+			ImGui::SetNextItemWidth((std::max)(1.0f, ImGui::GetContentRegionAvail().x - BrowseWidth - SpacingX));
+			if (ImGui::InputTextWithHint("##HeightmapFile", "하이트맵 경로를 선택하세요", HeightmapPathBuffer, sizeof(HeightmapPathBuffer)))
+			{
+				Settings.HeightmapFilePath = HeightmapPathBuffer;
+			}
+			// 직접 입력한 경로는 입력을 마친 뒤에 해상도 후보를 다시 계산한다.
+			if (ImGui::IsItemDeactivatedAfterEdit())
+			{
+				UpdateHeightmapResolutionFromFile(Settings.HeightmapFilePath);
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("...##BrowseHeightmap", ImVec2(BrowseWidth, 0.0f)))
+			{
+				BrowseHeightmapFile();
+			}
+
+			// 하이트맵 해상도: 파일에서 가능한 후보만 고를 수 있다. 후보가 1개 이하면 고칠 수 없다.
+			DrawPropertyLabel("하이트맵 해상도");
+			char ResolutionLabel[64];
+			if (HeightmapResolutionCandidates.IsEmpty())
+			{
+				std::snprintf(ResolutionLabel, sizeof(ResolutionLabel), "파일을 선택하세요");
+			}
+			else
+			{
+				std::snprintf(ResolutionLabel, sizeof(ResolutionLabel), "%dx%d",
+				              Settings.HeightmapWidth, Settings.HeightmapHeight);
+			}
+			const bool bResolutionFixed = HeightmapResolutionCandidates.Num() <= 1;
+			ImGui::BeginDisabled(bResolutionFixed);
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::BeginCombo("##HeightmapResolution", ResolutionLabel))
+			{
+				for (const FLandscapeFileResolution& Candidate : HeightmapResolutionCandidates)
+				{
+					const int32 CandidateWidth = static_cast<int32>(Candidate.Width);
+					const int32 CandidateHeight = static_cast<int32>(Candidate.Height);
+					char ItemLabel[64];
+					std::snprintf(ItemLabel, sizeof(ItemLabel), "%dx%d", CandidateWidth, CandidateHeight);
+					const bool bSelected = (Settings.HeightmapWidth == CandidateWidth && Settings.HeightmapHeight == CandidateHeight);
+					if (ImGui::Selectable(ItemLabel, bSelected))
+					{
+						Settings.HeightmapWidth = CandidateWidth;
+						Settings.HeightmapHeight = CandidateHeight;
+					}
+					if (bSelected)
+					{
+						ImGui::SetItemDefaultFocus();
+					}
+				}
+				ImGui::EndCombo();
+			}
+			ImGui::EndDisabled();
+		}
+
+		// 머티리얼
+		DrawPropertyLabel("머티리얼");
+		FPropertyEditor::DrawMaterialSlot(Settings.Material, "LandscapeMaterial",
+		                                  [this](UMaterial* Picked)
+		                                  {
+			                                  EdMode->GetUISettings().Material = Picked;
+		                                  });
+
+		// 위치 / 회전 / 스케일
+		FPropertyEditor::DrawVector3("위치", Settings.Location.V, 0.0f);
+		FPropertyEditor::DrawRotator("회전", Settings.Rotation);
+		FPropertyEditor::DrawVector3("스케일", Settings.Scale.V, 100.0f);
+
+		// 섹션 크기
+		DrawPropertyLabel("섹션 크기");
+		char SectionSizeLabel[64];
+		std::snprintf(SectionSizeLabel, sizeof(SectionSizeLabel), "%dx%d 쿼드",
+		              Settings.SectionSizeQuads, Settings.SectionSizeQuads);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::BeginCombo("##SectionSize", SectionSizeLabel))
+		{
+			for (const int32 Quads : GSectionSizeOptions)
+			{
+				char ItemLabel[64];
+				std::snprintf(ItemLabel, sizeof(ItemLabel), "%dx%d 쿼드", Quads, Quads);
+				const bool bSelected = (Settings.SectionSizeQuads == Quads);
+				if (ImGui::Selectable(ItemLabel, bSelected))
+				{
+					Settings.SectionSizeQuads = Quads;
+				}
+				if (bSelected)
+				{
+					ImGui::SetItemDefaultFocus();
+				}
+			}
+			ImGui::EndCombo();
+		}
+
+		// 컴포넌트별 섹션
+		DrawPropertyLabel("컴포넌트별 섹션");
+		char SectionsPerCompLabel[64];
+		std::snprintf(SectionsPerCompLabel, sizeof(SectionsPerCompLabel), "%dx%d 섹션",
+		              Settings.SectionsPerComponent, Settings.SectionsPerComponent);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::BeginCombo("##SectionsPerComponent", SectionsPerCompLabel))
+		{
+			for (const int32 Sections : GSectionsPerComponentOptions)
+			{
+				char ItemLabel[64];
+				std::snprintf(ItemLabel, sizeof(ItemLabel), "%dx%d 섹션", Sections, Sections);
+				const bool bSelected = (Settings.SectionsPerComponent == Sections);
+				if (ImGui::Selectable(ItemLabel, bSelected))
+				{
+					Settings.SectionsPerComponent = Sections;
+				}
+				if (bSelected)
+				{
+					ImGui::SetItemDefaultFocus();
+				}
+			}
+			ImGui::EndCombo();
+		}
+
+		// 컴포넌트 수
+		DrawPropertyLabel("컴포넌트 수");
+		const float CrossWidth = ImGui::CalcTextSize("x").x;
+		const float SpacingX = ImGui::GetStyle().ItemSpacing.x;
+		const float HalfInputWidth = (std::max)(1.0f, (ImGui::GetContentRegionAvail().x - CrossWidth - SpacingX * 2.0f) * 0.5f);
+		ImGui::SetNextItemWidth(HalfInputWidth);
+		if (ImGui::InputInt("##ComponentCountX", &Settings.ComponentCountX, 0, 0))
+		{
+			Settings.ComponentCountX = std::clamp(Settings.ComponentCountX, 1, 64);
+		}
+		ImGui::SameLine();
+		ImGui::TextUnformatted("x");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(HalfInputWidth);
+		if (ImGui::InputInt("##ComponentCountY", &Settings.ComponentCountY, 0, 0))
+		{
+			Settings.ComponentCountY = std::clamp(Settings.ComponentCountY, 1, 64);
+		}
+
+		// 전체 해상도 (읽기 전용)
+		DrawPropertyLabel("전체 해상도");
+		char OverallResX[32], OverallResY[32];
+		std::snprintf(OverallResX, sizeof(OverallResX), "%d", Settings.GetOverallResolutionX());
+		std::snprintf(OverallResY, sizeof(OverallResY), "%d", Settings.GetOverallResolutionY());
+		ImGui::BeginDisabled();
+		ImGui::SetNextItemWidth(HalfInputWidth);
+		ImGui::InputText("##OverallResX", OverallResX, sizeof(OverallResX), ImGuiInputTextFlags_ReadOnly);
+		ImGui::SameLine();
+		ImGui::TextUnformatted("x");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(HalfInputWidth);
+		ImGui::InputText("##OverallResY", OverallResY, sizeof(OverallResY), ImGuiInputTextFlags_ReadOnly);
+		ImGui::EndDisabled();
+
+		// 총 컴포넌트 (읽기 전용)
+		DrawPropertyLabel("총 컴포넌트");
+		char TotalComponentsBuf[32];
+		std::snprintf(TotalComponentsBuf, sizeof(TotalComponentsBuf), "%d", Settings.GetTotalComponents());
+		ImGui::BeginDisabled();
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::InputText("##TotalComponents", TotalComponentsBuf, sizeof(TotalComponentsBuf), ImGuiInputTextFlags_ReadOnly);
+		ImGui::EndDisabled();
+
+		FPropertyEditor::EndPropertyGrid();
+	}
+
+	ImGui::Spacing();
+
+	// 하단 우측 액션 버튼
+	const float FitButtonWidth = EditorStyle::Scale(108.0f);
+	const float ImportButtonWidth = EditorStyle::Scale(84.0f);
+	const float ButtonHeight = EditorStyle::Scale(26.0f);
+	const float RightBlockWidth = FitButtonWidth + ImportButtonWidth + ImGui::GetStyle().ItemSpacing.x;
+	const float RightOffset = ImGui::GetContentRegionAvail().x - RightBlockWidth;
+	if (RightOffset > 0.0f)
+	{
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + RightOffset);
+	}
+
+	if (ImGui::Button("데이터에 맞추기", ImVec2(FitButtonWidth, ButtonHeight)))
+	{
+		FitToData();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("임포트", ImVec2(ImportButtonWidth, ButtonHeight)))
+	{
+		EdMode->ImportLandscape();
+	}
+}
+
+void FLandScapePanel::DrawPropertyLabel(const char* Label)
+{
+	ImGui::TableNextRow();
+	ImGui::TableSetColumnIndex(0);
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextUnformatted(Label);
+	ImGui::TableSetColumnIndex(1);
+}
+
+void FLandScapePanel::BrowseHeightmapFile()
+{
+	FLandscapeImportSettings& Settings = EdMode->GetUISettings();
+	wchar_t FilePath[32768] = {};
+	OPENFILENAMEW Dialog = {};
+	Dialog.lStructSize = sizeof(Dialog);
+	Dialog.hwndOwner = GetActiveWindow();
+	Dialog.lpstrFile = FilePath;
+	Dialog.nMaxFile = static_cast<DWORD>(std::size(FilePath));
+	Dialog.lpstrFilter = L"Heightmap Files (*.png;*.raw;*.r16;*.bmp;*.tga)\0*.png;*.raw;*.r16;*.bmp;*.tga\0All Files (*.*)\0*.*\0";
+	Dialog.lpstrTitle = L"Select Heightmap File";
+	Dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+	if (!GetOpenFileNameW(&Dialog))
+	{
+		return;
+	}
+
+	const auto Utf8 = std::filesystem::path(FilePath).generic_u8string();
+	Settings.HeightmapFilePath.assign(Utf8.begin(), Utf8.end());
+	std::snprintf(HeightmapPathBuffer, sizeof(HeightmapPathBuffer), "%s", Settings.HeightmapFilePath.c_str());
+	UpdateHeightmapResolutionFromFile(Settings.HeightmapFilePath);
+}
+
+void FLandScapePanel::UpdateHeightmapResolutionFromFile(const FString& FilePath)
+{
+	FLandscapeImportSettings& Settings = EdMode->GetUISettings();
+	HeightmapResolutionCandidates.Empty();
+
+	// PNG 등 이미지: 헤더의 해상도 하나뿐이다.
+	int32 Width = 0;
+	int32 Height = 0;
+	int32 Channels = 0;
+	if (stbi_info(FilePath.c_str(), &Width, &Height, &Channels) && Width > 0 && Height > 0)
+	{
+		HeightmapResolutionCandidates.Add(FLandscapeFileResolution(static_cast<uint32>(Width), static_cast<uint32>(Height)));
+	}
+	else
+	{
+		// .raw / .r16: 헤더가 없으므로 16bit 픽셀 수(파일 크기 / 2)를 W x H로 나누는 조합이 후보다.
+		std::error_code Ec;
+		const uint64 FileSize = std::filesystem::file_size(FPaths::FromUtf8(FilePath), Ec);
+		if (!Ec && FileSize > 0 && FileSize % 2 == 0)
+		{
+			const uint64 PixelCount = FileSize / 2;
+			const uint64 Side = static_cast<uint64>(std::sqrt(static_cast<double>(PixelCount)));
+
+			// 정사각형을 맨 앞에 두고, 그 다음 가로가 긴 조합과 세로가 긴 조합을 넣는다.
+			for (uint64 Short = Side + 1; Short-- > 1;)
+			{
+				if (PixelCount % Short != 0)
+				{
+					continue;
+				}
+				const uint64 Long = PixelCount / Short;
+				if (Long < Short || Long > Short * GMaxRawAspectRatio)
+				{
+					continue;
+				}
+				HeightmapResolutionCandidates.Add(FLandscapeFileResolution(static_cast<uint32>(Long), static_cast<uint32>(Short)));
+				if (Long != Short)
+				{
+					HeightmapResolutionCandidates.Add(FLandscapeFileResolution(static_cast<uint32>(Short), static_cast<uint32>(Long)));
+				}
+			}
+		}
+	}
+
+	if (HeightmapResolutionCandidates.IsEmpty())
+	{
+		return;
+	}
+
+	// 지금 설정이 후보에 있으면 유지하고, 없으면 첫 후보(정사각형 우선)로 바꾼다.
+	for (const FLandscapeFileResolution& Candidate : HeightmapResolutionCandidates)
+	{
+		if (Settings.HeightmapWidth == static_cast<int32>(Candidate.Width) &&
+		    Settings.HeightmapHeight == static_cast<int32>(Candidate.Height))
+		{
+			return;
+		}
+	}
+	Settings.HeightmapWidth = static_cast<int32>(HeightmapResolutionCandidates[0].Width);
+	Settings.HeightmapHeight = static_cast<int32>(HeightmapResolutionCandidates[0].Height);
+}
+
+void FLandScapePanel::FitToData()
+{
+	FLandscapeImportSettings& Settings = EdMode->GetUISettings();
+	const int32 QuadsPerComponent = (std::max)(1, Settings.SectionSizeQuads * Settings.SectionsPerComponent);
+	Settings.ComponentCountX = std::clamp((Settings.HeightmapWidth + QuadsPerComponent - 1) / QuadsPerComponent, 1, 64);
+	Settings.ComponentCountY = std::clamp((Settings.HeightmapHeight + QuadsPerComponent - 1) / QuadsPerComponent, 1, 64);
+}
