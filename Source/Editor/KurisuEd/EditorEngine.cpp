@@ -475,7 +475,9 @@ void UEditorEngine::InitPanels()
 	EditorWorld->GetMainCamera()->GetCameraComponent()->SetExternalInputManaged(true);
 
 	OutlinerPanel = LevelEditorTab->AddPanel<FOutlinerPanel>();
+	EdModeLandscape = MakeUnique<FEdModeLandscape>();
 	LandScapePanel = LevelEditorTab->AddPanel<FLandScapePanel>();
+	LandScapePanel->SetEdMode(EdModeLandscape.get());
 	LevelEditorTab->SetLandScapePanel(LandScapePanel);
 	OutlinerPanel->SetWorld(GetActiveWorld());
 	// 선택 상태는 Selection 하나가 가진다. 패널, 기즈모, 외곽선은 그 변경을 따라간다.
@@ -1758,6 +1760,9 @@ void UEditorEngine::PreExit()
 	ViewportsPanel = nullptr;
 	ContentDrawerPanel = nullptr;
 	OutlinerPanel = nullptr;
+	LandScapePanel = nullptr;
+	// 패널(탭)이 먼저 파괴된 뒤 EdMode를 해제한다. 패널이 EdMode를 참조하기 때문이다.
+	EdModeLandscape.reset();
 	AllViewportClients.Empty();
 
 	ImGuiRenderer->Shutdown();

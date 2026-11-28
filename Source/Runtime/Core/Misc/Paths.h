@@ -61,6 +61,8 @@ public:
 
 	// Dir 바로 아래에 있는 첫 .kproject 파일. 없으면 빈 경로.
 	static std::filesystem::path FindProjectFileIn(const std::filesystem::path& Dir);
+
+	static FString GetExtension(const FString& Path, bool bIncludeDot = false);
 };
 
 // .kproject 파일 내용. JSON 형식이다.

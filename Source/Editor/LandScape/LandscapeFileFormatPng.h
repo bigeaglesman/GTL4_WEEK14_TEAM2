@@ -7,7 +7,7 @@ public:
 	FLandscapeHeightFileFormat_Png() = default;
 
 	
-	FLandscapeImportData<uint16> Import(const TCHAR* FileNamek) const override;
+	FLandscapeImportData<uint16> Import(const TCHAR* FileName, FLandscapeFileResolution ExpectedResolution) const override;
 
 
 };

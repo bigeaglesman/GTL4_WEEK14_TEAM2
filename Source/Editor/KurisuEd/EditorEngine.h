@@ -33,6 +33,7 @@
 #include "Editor/Rendering/OutLineRenderer.h"
 #include "Editor/Outliner/OutlinerPanel.h"
 #include "Editor/LandScape/LandScapePanel.h"
+#include "Editor/LandScape/EdModeLandscape.h"
 #include "Editor/KurisuEd/EditorSelection.h"
 
 #include "PlayInEditorDataTypes.h"
@@ -79,6 +80,7 @@ public:
 	const char* GetRedoDescription() const { return UndoHistory.GetRedoDescription(); }
 	FEditorUndoHistory& GetUndoHistory() { return UndoHistory; }
 	UWorld* GetEditorWorld() const { return EditorWorld; }
+	FEdModeLandscape* GetEdModeLandscape() const { return EdModeLandscape.get(); }
 	void SelectActorForUndo(AActor* Actor, UActorComponent* Component = nullptr);
 	void SelectActorsForUndo(const TArray<AActor*>& Actors);
 	void DeleteActorForUndo(AActor* Actor);
@@ -215,6 +217,8 @@ private:
 	TArray<FEditorViewportClient*> AllViewportClients;
 	FOutlinerPanel* OutlinerPanel = nullptr;
 	FLandScapePanel* LandScapePanel = nullptr;
+	// Landscape 모드의 설정과 동작. 패널은 이 객체를 참조만 한다.
+	TUniquePtr<FEdModeLandscape> EdModeLandscape;
 	FEditorSelection Selection;
 	FContentDrawerPanel* ContentDrawerPanel = nullptr;
 

@@ -1,12 +1,10 @@
 #pragma once
 
-#include "Core/Delegate/Delegate.h"
 #include "Core/EngineString.h"
 #include "Editor/EditorUI/EditorPanel.h"
-#include "Math/Rotator.h"
-#include "Math/Vector.h"
+#include "Editor/LandScape/LandscapeFileFormatInterface.h"
 
-class UMaterial;
+class FEdModeLandscape;
 
 enum class ELandscapeMode : uint8
 {
@@ -26,38 +24,6 @@ enum class ELandscapeCreateSubTab : uint8
 	ImportFromFile
 };
 
-struct FLandscapeImportSettings
-{
-	FString HeightmapFilePath;
-	int32 HeightmapWidth = 2048;
-	int32 HeightmapHeight = 2048;
-	UMaterial* Material = nullptr;
-
-	FVector Location = FVector(0.0f, 0.0f, 0.0f);
-	FRotator Rotation = FRotator(0.0f, 0.0f, 0.0f);
-	FVector Scale = FVector(100.0f, 100.0f, 100.0f);
-
-	int32 SectionSizeQuads = 63;
-	int32 SectionsPerComponent = 1;
-	int32 ComponentCountX = 8;
-	int32 ComponentCountY = 8;
-
-	int32 GetOverallResolutionX() const
-	{
-		return SectionSizeQuads * SectionsPerComponent * ComponentCountX + 1;
-	}
-
-	int32 GetOverallResolutionY() const
-	{
-		return SectionSizeQuads * SectionsPerComponent * ComponentCountY + 1;
-	}
-
-	int32 GetTotalComponents() const
-	{
-		return ComponentCountX * ComponentCountY;
-	}
-};
-
 class FLandScapePanel : public IEditorPanel
 {
 public:
@@ -74,8 +40,8 @@ public:
 	const char* GetPanelName() const override { return "Landscape"; }
 	bool IsFocused() const override { return bFocused; }
 
-	const FLandscapeImportSettings& GetImportSettings() const { return ImportSettings; }
-	TDelegate<const FLandscapeImportSettings&> OnImportLandscape;
+	// 설정과 동작은 EdMode가 소유한다. 패널은 참조만 한다.
+	void SetEdMode(FEdModeLandscape* InEdMode) { EdMode = InEdMode; }
 
 private:
 	void DrawModeBar();
@@ -91,6 +57,8 @@ private:
 	ELandscapeManageTool CurrentManageTool = ELandscapeManageTool::New;
 	ELandscapeCreateSubTab CurrentCreateSubTab = ELandscapeCreateSubTab::ImportFromFile;
 
-	FLandscapeImportSettings ImportSettings;
+	FEdModeLandscape* EdMode = nullptr;
 	char HeightmapPathBuffer[512] = {};
+	// 현재 파일로 가능한 하이트맵 해상도. PNG는 1개, RAW는 파일 크기로 계산한 후보들. 비어 있으면 파일을 읽지 못한 것이다.
+	TArray<FLandscapeFileResolution> HeightmapResolutionCandidates;
 };
