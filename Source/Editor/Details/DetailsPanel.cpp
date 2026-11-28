@@ -13,6 +13,7 @@
 #include "Editor/Viewports/ViewportToolbarWidgets.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TerrainComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Components/TextRenderComponent.h"
@@ -300,6 +301,80 @@ namespace
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			Values[Index] = std::clamp(Values[Index], Meta.ClampMin, Meta.ClampMax);
+		}
+	}
+
+	FString PickHeightmapPath(const FString& CurrentPath)
+	{
+		wchar_t Buffer[MAX_PATH] = {};
+		const FString Resolved = FAssetUtils::ResolveAssetFilePath(CurrentPath);
+		if (!Resolved.empty())
+			wcsncpy_s(Buffer, FPaths::FromUtf8(Resolved).c_str(), _TRUNCATE);
+		const std::wstring InitialDir = FPaths::ProjectContentDir().wstring();
+		OPENFILENAMEW Dialog = {};
+		Dialog.lStructSize = sizeof(Dialog);
+		Dialog.hwndOwner = GetActiveWindow();
+		Dialog.lpstrFile = Buffer;
+		Dialog.nMaxFile = static_cast<DWORD>(std::size(Buffer));
+		Dialog.lpstrFilter = L"Heightmaps (*.png;*.raw)\0*.png;*.raw\0PNG (*.png)\0*.png\0RAW (*.raw)\0*.raw\0";
+		Dialog.lpstrInitialDir = InitialDir.c_str();
+		Dialog.lpstrTitle = L"Select 16-bit Heightmap";
+		Dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+		if (!GetOpenFileNameW(&Dialog))
+			return {};
+		return FAssetUtils::GetAssetKey(FPaths::ToUtf8(fs::path(Buffer)));
+	}
+
+	void DrawTerrainGeneration(UTerrainComponent* Terrain)
+	{
+		if (!ImGui::CollapsingHeader("Terrain Generation", ImGuiTreeNodeFlags_DefaultOpen))
+			return;
+		if (ImGui::Button("Choose Heightmap...", ImVec2(-1.0f, 0.0f)))
+		{
+			const FString Path = PickHeightmapPath(Terrain->HeightmapPath);
+			if (!Path.empty())
+			{
+				Terrain->HeightmapPath = Path;
+				if (const FProperty* Property = Terrain->GetClass()->FindPropertyByName("HeightmapPath"))
+					Terrain->PostEditChangeProperty(*Property);
+			}
+		}
+		ImGui::TextWrapped("PNG: 16-bit grayscale. RAW: set RawWidth, RawHeight and byte order before generating.");
+		if (!Terrain->bAutoRebuild)
+			ImGui::TextWrapped("Press Generate Terrain to apply heightmap and geometry changes.");
+		ImGui::BeginDisabled(!Terrain->IsRegistered() || Terrain->HeightmapPath.empty());
+		if (ImGui::Button("Generate Terrain / Rebuild", ImVec2(-1.0f, 0.0f)))
+		{
+			FString Error;
+			if (!Terrain->RebuildTerrain(Error))
+				KRS_LOG(Error, "[Terrain] {}", Error);
+		}
+		ImGui::EndDisabled();
+		ImGui::BeginDisabled(Terrain->HeightmapPath.empty() && Terrain->GetChunkCount() == 0);
+		if (ImGui::Button("Clear Terrain", ImVec2(-1.0f, 0.0f)))
+		{
+			// Clear the serialized source too, so scene reload/Undo restores this action.
+			Terrain->HeightmapPath.clear();
+			Terrain->ClearTerrain();
+		}
+		ImGui::EndDisabled();
+
+		const FHeightmapData& Heightmap = Terrain->GetHeightmapData();
+		if (Heightmap.IsValid())
+		{
+			ImGui::Text("Heightmap: %u x %u", Heightmap.Width, Heightmap.Height);
+			ImGui::Text("Chunks: %d", Terrain->GetChunkCount());
+			ImGui::Text("Vertices: %llu", static_cast<unsigned long long>(Terrain->GetVertexCount()));
+			ImGui::Text("Triangles: %llu", static_cast<unsigned long long>(Terrain->GetTriangleCount()));
+		}
+		else
+			ImGui::TextDisabled("No terrain mesh generated.");
+		ImGui::TextWrapped("Unlit previews the terrain color. Disable bUnlit to use scene lighting.");
+		if (!Terrain->GetLastBuildError().empty())
+		{
+			ImGui::PushStyleColor(ImGuiCol_Text, EditorColor::ToVec4(EditorColor::Error));
+			ImGui::TextWrapped("%s", Terrain->GetLastBuildError().c_str());
+			ImGui::PopStyleColor();
 		}
 	}
 
@@ -4307,6 +4382,9 @@ void FDetailsPanel::OnRender()
 			TargetComponent = HiddenComponent ? HiddenComponent->GetAttachParent() : nullptr;
 		}
 
+		if (!TargetComponent)
+			if (auto* Terrain = Cast<UTerrainComponent>(TargetActor->GetRootComponent()))
+				TargetComponent = Terrain;
 		UActorComponent* SelectCandidateComponent = TargetComponent;
 
 		DrawActorHeader(TargetActor, TargetComponent, UndoHistory);
@@ -4350,6 +4428,8 @@ void FDetailsPanel::OnRender()
 			ImGui::PushID(TargetComponent);
 			ImGui::SeparatorText("Component Properties");
 			DrawProperties(TargetComponent, CustomFont);
+			if (auto* Terrain = Cast<UTerrainComponent>(TargetComponent))
+				DrawTerrainGeneration(Terrain);
 			if (auto* Component = Cast<UScriptComponent>(TargetComponent))
 			{
 				DrawScriptSlot(Component, CustomFont);

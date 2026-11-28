@@ -160,15 +160,22 @@ void AActor::Serialize(FStructuredArchive::FRecord Record)
 
 	if (Ar.HasAnyPortFlags(EPropertyPortFlags::PPF_Duplicate))
 	{
-		int32 Num = Components.Num();
+		// Generated transient components are reconstructed by their owner after loading.
+		TArray<UActorComponent*> SavedComponents;
+		if (Ar.IsSaving())
+			for (UActorComponent* Component : Components)
+				if (Component && !Component->HasAnyFlags(EObjectFlags::RF_Transient))
+					SavedComponents.Add(Component);
+		int32 Num = SavedComponents.Num();
 		FStructuredArchive::FArray ActorArray = Record.EnterArray("Components", Num);
 		if (Ar.IsLoading())
 			Components.SetNum(Num);
 		for (int32 i = 0; i < Num; ++i)
 		{
-			UObject* Obj = Components[i];
+			UObject* Obj = Ar.IsSaving() ? SavedComponents[i] : Components[i];
 			ActorArray.EnterElement() << Obj;
-			Components[i] = static_cast<UActorComponent*>(Obj);
+			if (Ar.IsLoading())
+				Components[i] = static_cast<UActorComponent*>(Obj);
 		}
 
 		UObject* WorldObj = World;
@@ -191,7 +198,7 @@ void AActor::Serialize(FStructuredArchive::FRecord Record)
 	{
 		for (UActorComponent* Component : Components)
 		{
-			if (Component)
+			if (Component && !Component->HasAnyFlags(EObjectFlags::RF_Transient))
 			{
 				SavedComponents.Add(Component);
 			}
@@ -474,18 +481,21 @@ void AActor::RegisterAllComponents()
 	if (!World)
 		return;
 
-	for (UActorComponent* Component : Components)
+	// OnRegister may generate or replace actor-owned components (terrain chunks).
+	const TArray<UActorComponent*> Registering = Components;
+	for (UActorComponent* Component : Registering)
 	{
-		if (Component && !Component->IsRegistered())
+		if (Component && Components.Find(Component) != INDEX_NONE && !Component->IsRegistered())
 			Component->RegisterComponentWithWorld(World);
 	}
 }
 
 void AActor::UnregisterAllComponents()
 {
-	for (UActorComponent* Component : Components)
+	const TArray<UActorComponent*> Unregistering = Components;
+	for (UActorComponent* Component : Unregistering)
 	{
-		if (Component && Component->IsRegistered())
+		if (Component && Components.Find(Component) != INDEX_NONE && Component->IsRegistered())
 			Component->UnregisterComponent();
 	}
 }

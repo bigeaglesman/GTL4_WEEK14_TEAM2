@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "Camera/CameraActor.h"
 #include "GameFramework/Actor/StaticMeshActor.h"
+#include "GameFramework/Actor/TerrainActor.h"
 #include "GameFramework/Actor/SkeletalMeshActor.h"
 #include "GameFramework/Actor/TextRenderActor.h"
 #include "GameFramework/Actor/ParticleSystemActor.h"
@@ -530,6 +531,7 @@ void FViewportsPanel::DrawSpawnMenu(FEditorViewportClient& Client)
 	ImGui::SeparatorText("Meshes");
 	Spawn("Skeletal Mesh", ASkeletalMeshActor::StaticClass());
 	Spawn("Static Mesh", AStaticMeshActor::StaticClass());
+	Spawn("Terrain", ATerrainActor::StaticClass());
 	ImGui::SeparatorText("Lights");
 	Spawn("Ambient Light", AAmbientLightActor::StaticClass());
 	Spawn("Directional Light", ADirectionalLightActor::StaticClass());

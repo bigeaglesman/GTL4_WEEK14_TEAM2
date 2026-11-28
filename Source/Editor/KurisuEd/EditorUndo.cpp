@@ -791,9 +791,12 @@ namespace EditorUndoUtils
 			}
 		}
 
-		for (UActorComponent* Comp : Actor->GetComponents())
+		// A post-edit callback may rebuild generated components, replacing this list.
+		const TArray<UActorComponent*> RestoredComponents = Actor->GetComponents();
+		for (UActorComponent* Comp : RestoredComponents)
 		{
-			RefreshObjectPostEdit(Comp);
+			if (Actor->GetComponents().Find(Comp) != INDEX_NONE)
+				RefreshObjectPostEdit(Comp);
 		}
 
 		if (!Snapshot.ParentActorName.IsNone() && Actor->GetRootComponent())
