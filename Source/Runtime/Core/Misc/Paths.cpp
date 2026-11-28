@@ -225,6 +225,16 @@ fs::path FPaths::FindProjectFileIn(const fs::path& Dir)
 	return {};
 }
 
+FString FPaths::GetExtension(const FString& Path, bool bIncludeDot)
+{
+	FString Ext = ToUtf8(FromUtf8(Path).extension()); 
+	if (!bIncludeDot && !Ext.empty())
+	{
+		Ext.erase(0, 1); 
+	}
+	return Ext;
+}
+
 bool FProjectDescriptor::Load(const fs::path& File, FString* OutError)
 {
 	std::ifstream In(File);

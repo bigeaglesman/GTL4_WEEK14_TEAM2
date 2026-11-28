@@ -1,6 +1,7 @@
 #include "EnginePCH.h"
 #include "Editor/EditorUI/EditorStyle.h"
 #include "Editor/LevelEditor/LevelEditorTab.h"
+#include "Editor/LandScape/LandScapePanel.h"
 #include "Editor/KurisuEd/EditorFileUtils.h"
 #include "Asset/FbxImporter/FbxMeshBake.h"
 #include "Editor/EditorUI/EditorPanel.h"
@@ -14,6 +15,10 @@ FLevelEditorTab::FLevelEditorTab()
 {
 	OnLevelLoaded.Add([this](std::string_view Path)
 	                  { FLevelEditorTab::UpdateTabName(Path); });
+
+	Toolbar.SetModeBinding(
+	    [this]() { return CurrentMode; },
+	    [this](ELevelEditorMode Mode) { SetEditorMode(Mode); });
 
 	FLevelEditorTab::UpdateTabName(FEditorFileUtils::CurrentScenePath);
 }
@@ -120,6 +125,14 @@ void FLevelEditorTab::OnRender(bool bActive)
 
 	if (bActive)
 	{
+		const ImGuiIO& IO = ImGui::GetIO();
+		if (IO.KeyShift && !IO.KeyCtrl && !IO.KeyAlt && !IO.WantTextInput)
+		{
+			if (ImGui::IsKeyPressed(ImGuiKey_1, false))
+				SetEditorMode(ELevelEditorMode::Select);
+			else if (ImGui::IsKeyPressed(ImGuiKey_2, false))
+				SetEditorMode(ELevelEditorMode::LandScape);
+		}
 		Toolbar.Draw();
 	}
 
@@ -158,7 +171,49 @@ void FLevelEditorTab::OnRender(bool bActive)
 			GImGui->NextWindowData.HasFlags &= ~ImGuiNextWindowDataFlags_HasWindowClass;
 		}
 
+		// 패널의 X 버튼이나 Window 메뉴로 직접 여닫은 경우에도 현재 모드를 패널 상태와 일치시킨다.
+		if (LandScapePanel)
+		{
+			const bool bPanelOpen = LandScapePanel->IsOpen();
+			if (bPanelOpen != (CurrentMode == ELevelEditorMode::LandScape))
+			{
+				SetEditorMode(bPanelOpen ? ELevelEditorMode::LandScape : ELevelEditorMode::Select);
+			}
+		}
+
 		BottomBar.Draw(TabWinPos);
+	}
+}
+
+void FLevelEditorTab::ResetLayout()
+{
+	EditorDock::ReopenPanels(Panels);
+	if (LandScapePanel)
+	{
+		LandScapePanel->SetOpen(CurrentMode == ELevelEditorMode::LandScape);
+	}
+}
+
+void FLevelEditorTab::SetLandScapePanel(FLandScapePanel* InLandScapePanel)
+{
+	LandScapePanel = InLandScapePanel;
+	if (LandScapePanel)
+	{
+		LandScapePanel->SetOpen(CurrentMode == ELevelEditorMode::LandScape);
+	}
+}
+
+void FLevelEditorTab::SetEditorMode(ELevelEditorMode InMode)
+{
+	const bool bModeChanged = (CurrentMode != InMode);
+	CurrentMode = InMode;
+	if (LandScapePanel)
+	{
+		LandScapePanel->SetOpen(CurrentMode == ELevelEditorMode::LandScape);
+	}
+	if (bModeChanged)
+	{
+		OnEditorModeChanged.Broadcast(CurrentMode);
 	}
 }
 

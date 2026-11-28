@@ -1,0 +1,41 @@
+#pragma once
+
+#include "Core/EngineString.h"
+#include "Math/Rotator.h"
+#include "Math/Vector.h"
+
+class UMaterial;
+
+// 새 랜드스케이프 생성/임포트 설정.
+// FEdModeLandscape가 소유하고, FLandScapePanel은 참조로 읽고 쓴다.
+struct FLandscapeImportSettings
+{
+	FString HeightmapFilePath;
+	int32 HeightmapWidth = 2048;
+	int32 HeightmapHeight = 2048;
+	UMaterial* Material = nullptr;
+
+	FVector Location = FVector(0.0f, 0.0f, 0.0f);
+	FRotator Rotation = FRotator(0.0f, 0.0f, 0.0f);
+	FVector Scale = FVector(100.0f, 100.0f, 100.0f);
+
+	int32 SectionSizeQuads = 63;
+	int32 SectionsPerComponent = 1;
+	int32 ComponentCountX = 8;
+	int32 ComponentCountY = 8;
+
+	int32 GetOverallResolutionX() const
+	{
+		return SectionSizeQuads * SectionsPerComponent * ComponentCountX + 1;
+	}
+
+	int32 GetOverallResolutionY() const
+	{
+		return SectionSizeQuads * SectionsPerComponent * ComponentCountY + 1;
+	}
+
+	int32 GetTotalComponents() const
+	{
+		return ComponentCountX * ComponentCountY;
+	}
+};

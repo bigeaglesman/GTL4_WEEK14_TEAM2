@@ -18,6 +18,7 @@ enum class EVertexFactoryType : uint8
 	MeshParticle,
 	SpriteParticle,
 	Trail,
+	Landscape,
 	Count
 };
 
@@ -101,6 +102,18 @@ class FSpriteParticleVertexFactory : public FInstancedVertexFactory
 {
 public:
 	EVertexFactoryType GetType() const override { return EVertexFactoryType::SpriteParticle; }
+};
+
+// 랜드스케이프 컴포넌트. FLandscapeVertex를 VF_Landscape.hlsli가 위치·노멀·UV로 펼친다
+class FLandscapeVertexFactory : public FVertexFactory
+{
+public:
+	void Init(FVertexBuffer* VB, FIndexBuffer* IB)
+	{
+		VertexBuffer = VB;
+		IndexBuffer = IB;
+	}
+	EVertexFactoryType GetType() const override { return EVertexFactoryType::Landscape; }
 };
 
 // 빔, 리본 공용. 정점이 이미 월드 좌표이고 인스턴싱하지 않는다
