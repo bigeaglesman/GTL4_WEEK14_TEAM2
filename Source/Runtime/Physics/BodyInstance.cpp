@@ -127,6 +127,26 @@ bool FBodyInstance::InitBody(UBodySetup* Setup, const FTransform& Transform, UPr
         Shape.Collision = Convex.CollisionEnabled; Shape.ContributesToMass = Convex.bContributeToMass;
         Shapes.push_back(std::move(Shape));
     }
+	for (const FKHeightFieldElem& HeightField : Setup->AggGeom.HeightFieldElems)
+	{
+		if (!HeightField.HeightField)
+			return false;
+		// PhysX 높이필드의 로컬 축: 행 = X, 높이 = Y, 열 = Z.
+		// 우리 지형은 행 = 로컬 Y(Heights[y*W+x]의 y), 열 = 로컬 X, 높이 = 로컬 Z라서 축을 한 칸씩 돌린다 (X→Y, Y→Z, Z→X).
+		// 이 회전은 (1,1,1) 축으로 120도이고, 쿼터니언은 (0.5, 0.5, 0.5, 0.5)이다.
+		const physx::PxHeightFieldGeometry Geometry(HeightField.HeightField, physx::PxMeshGeometryFlags(),
+		                                            HeightField.HeightScale * Scale.Z,
+		                                            HeightField.RowScale * Scale.Y,
+		                                            HeightField.ColumnScale * Scale.X);
+		if (!Geometry.isValid())
+			return false;
+		FShape Shape;
+		Shape.Geometry.storeAny(Geometry);
+		Shape.Pose = physx::PxTransform(physx::PxVec3(0.0f), physx::PxQuat(0.5f, 0.5f, 0.5f, 0.5f));
+		Shape.Collision = HeightField.CollisionEnabled;
+		Shape.ContributesToMass = false;
+		Shapes.push_back(std::move(Shape));
+	}
 	physx::PxPhysics& Physics = *Scene.GetPhysics();
 	const auto Pose = PhysicsMath::ToPxPose(Transform);
 	const auto Type = ResolveBodyType(Setup, Component);

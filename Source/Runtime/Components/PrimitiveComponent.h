@@ -199,12 +199,12 @@ protected:
 	virtual FTransform GetPhysicsBodyTransform() const;
 	// 형상 크기에 월드 스케일을 미리 굽는 컴포넌트(도형). 스케일이 바뀌면 바디를 다시 만든다.
 	virtual bool BakesScaleIntoBodySetup() const { return false; }
-
-private:
-	bool IsSupportedPhysicsRoot() const;
 	// 루트가 아니어도 시뮬레이션하지 않는 바디(Static/Kinematic)는 컴포넌트를 따라가므로 만들 수 있다.
 	// 시뮬레이션 바디는 결과를 컴포넌트에 되돌려야 하므로 부모 없는 루트만 허용한다.
 	bool CanHavePhysicsBody() const;
+
+private:
+	bool IsSupportedPhysicsRoot() const;
 	void UpdatePhysicsTransform();
 	void RefreshPhysicsSettings();
 	FVector PhysicsScale = FVector(1, 1, 1);

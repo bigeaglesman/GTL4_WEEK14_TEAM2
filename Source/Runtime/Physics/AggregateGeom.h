@@ -69,6 +69,20 @@ struct FKConvexElem : public FKShapeElem
     FTransform Transform;
 };
 
+namespace physx { class PxHeightField; }
+
+// 지형 형상. 쿠킹된 PxHeightField를 가리킨다 (UE의 landscape heightfield collision과 같은 역할).
+// 직렬화하지 않는다. 데이터는 만든 쪽(ULandscapeComponent)이 소유하고 해제한다.
+// 월드 높이 = 샘플 값(int16) * HeightScale, 격자 간격 = RowScale(로컬 Y) / ColumnScale(로컬 X). 모두 컴포넌트 스케일 적용 전 값이다.
+struct FKHeightFieldElem
+{
+	physx::PxHeightField* HeightField = nullptr;
+	float HeightScale = 1.0f;
+	float RowScale = 1.0f;
+	float ColumnScale = 1.0f;
+	ECollisionEnabled CollisionEnabled = ECollisionEnabled::QueryAndPhysics;
+};
+
 USTRUCT()
 struct FKAggregateGeom
 {
@@ -81,6 +95,8 @@ struct FKAggregateGeom
     TArray<FKSphylElem> SphylElems;
     UPROPERTY(EditAnywhere)
     TArray<FKConvexElem> ConvexElems;
-    int32 GetElementCount() const { return BoxElems.Num() + SphereElems.Num() + SphylElems.Num() + ConvexElems.Num(); }
-    void EmptyElements() { BoxElems.Empty(); SphereElems.Empty(); SphylElems.Empty(); ConvexElems.Empty(); }
+    // 직렬화 대상이 아니라 UPROPERTY를 붙이지 않는다.
+    TArray<FKHeightFieldElem> HeightFieldElems;
+    int32 GetElementCount() const { return BoxElems.Num() + SphereElems.Num() + SphylElems.Num() + ConvexElems.Num() + HeightFieldElems.Num(); }
+    void EmptyElements() { BoxElems.Empty(); SphereElems.Empty(); SphylElems.Empty(); ConvexElems.Empty(); HeightFieldElems.Empty(); }
 };

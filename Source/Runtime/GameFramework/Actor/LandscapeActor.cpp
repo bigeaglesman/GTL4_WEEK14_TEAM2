@@ -7,6 +7,27 @@ ALandscape::ALandscape()
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>("LandscapeRoot"));
 }
 
+void ALandscape::Serialize(FStructuredArchive::FRecord Record)
+{
+	Super::Serialize(Record);
+
+	FArchive& Ar = Record.GetUnderlyingArchive();
+	Record << SA_VALUE("LandscapeComponentSizeQuads", ComponentSizeQuads)
+	       << SA_VALUE("LandscapeComponentCountX", ComponentCountX)
+	       << SA_VALUE("LandscapeComponentCountY", ComponentCountY);
+
+	// 컴포넌트는 Actor가 불러왔으니, 목록만 다시 채운다
+	if (Ar.IsLoading())
+	{
+		LandscapeComponents.Empty();
+		for (UActorComponent* Component : GetComponents())
+		{
+			if (auto* LandscapeComp = Cast<ULandscapeComponent>(Component))
+				LandscapeComponents.Add(LandscapeComp);
+		}
+	}
+}
+
 void ALandscape::Import(const TArray<uint16>& Heights, int32 SectionSizeQuads, int32 SectionsPerComponent,
                         int32 InCountX, int32 InCountY)
 {

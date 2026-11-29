@@ -14,6 +14,10 @@ public:
 	ALandscape();
 	//UDecalComponent* GetDecalComponent() const { return DecalComponent; }
 
+	// 씬 저장/불러오기. 높이는 각 ULandscapeComponent가 저장하고, 여기서는 구조 정보만 저장한다.
+	using Super::Serialize;
+	virtual void Serialize(FStructuredArchive::FRecord Record) override;
+
 void Import(const TArray<uint16>& Heights, int32 SectionSizeQuads, int32 SectionsPerComponent,int32 InCountX, int32 InCountY);
 
 private:
