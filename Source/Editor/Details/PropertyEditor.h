@@ -7,6 +7,7 @@ struct FRotator;
 class UScriptStruct;
 struct FPropertyMeta;
 struct FBodyInstance;
+class UMaterial;
 #include "Core/EngineString.h"
 #include <functional>
 #include <imgui.h>
@@ -45,6 +46,9 @@ namespace FPropertyEditor
 	bool DrawVector3(const char* Label, float* Values, float ResetValue);
 	// FRotator를 Roll=X, Pitch=Y, Yaw=Z 순서로 보여 준다 (레벨 디테일 패널과 같은 축 순서).
 	bool DrawRotator(const char* Label, FRotator& Rotator);
+
+	// 머티리얼 에셋 슬롯(썸네일 + 드롭다운 + 드래그 앤 드롭)을 그린다. 바뀌면 OnPick을 호출하고 true를 반환한다.
+	bool DrawMaterialSlot(UMaterial* Current, const char* Id, const std::function<void(UMaterial*)>& OnPick);
 
 	// UE Collision 카테고리와 같은 모양: Collision Presets 드롭다운, (Custom일 때만 편집되는) Collision Enabled·Object Type,
 	// 접힌 Collision Responses 표(채널 | Ignore | Overlap | Block). 프로퍼티 표(BeginPropertyGrid) 안에서 부른다. 바뀌면 true.
