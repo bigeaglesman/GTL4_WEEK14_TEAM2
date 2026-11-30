@@ -15,6 +15,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/ParticleSystemComponent.h"
+#include "Navigation/NavDebugDraw.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/Actor/DecalActor.h"
 #include "GameFramework/Actor/PointLightActor.h"
@@ -256,6 +257,8 @@ void FLevelEditorViewportClient::Draw(const FSceneView* View, FScenePassCallback
 				DrawParticleSystems(GetWorld(), LineBatcher);
 				DrawParticleLODDistances(GetWorld(), LineBatcher, SelectedActor);
 			}
+			// NAV SHOW 1: NavMesh wireframe, depth tested (it sits 1 cell above the ground).
+			NavDebugDraw::Draw(GetWorld(), LineBatcher);
 
 			LineBatcher->OnRender(SceneView.ViewProjectionMatrix);
 			// 선택한 물리 형상은 별도 배치로 깊이 검사를 끄고 그려 메시 표면에 묻히지 않게 한다.

@@ -10,6 +10,70 @@
 
 #include <cfloat>
 
+namespace
+{
+	// Appends one Detour tile to the debug mesh in engine space (Z-up).
+	//  - Vertices: the tile's polygon vertices first (shared by every polygon, so boundary edges
+	//    can index them directly), then each polygon's extra detail vertices.
+	//  - TriangleIndices: each polygon expanded into its detail triangles (the height-corrected
+	//    surface Detour itself uses for closestPointOnPoly), not the flat polygon fan.
+	//  - EdgeIndices: polygon edges with no neighbor (neis[j] == 0) = the NavMesh boundary.
+	void AppendTileDebugMesh(const dtMeshTile& Tile, FNavDebugMesh& Out)
+	{
+		const dtMeshHeader& Header = *Tile.header;
+		const uint32 PolyVertBase = static_cast<uint32>(Out.Vertices.Num());
+		for (int32 v = 0; v < Header.vertCount; ++v)
+		{
+			Out.Vertices.Add(NavGeometry::FromRecast(&Tile.verts[v * 3]));
+		}
+
+		for (int32 p = 0; p < Header.polyCount; ++p)
+		{
+			const dtPoly& Poly = Tile.polys[p];
+			if (Poly.getType() == DT_POLYTYPE_OFFMESH_CONNECTION)
+			{
+				continue; // No surface; off-mesh links are not built yet anyway
+			}
+
+			const dtPolyDetail& Detail = Tile.detailMeshes[p];
+			const uint32 DetailVertBase = static_cast<uint32>(Out.Vertices.Num());
+			for (int32 v = 0; v < Detail.vertCount; ++v)
+			{
+				Out.Vertices.Add(NavGeometry::FromRecast(&Tile.detailVerts[(Detail.vertBase + v) * 3]));
+			}
+
+			// Detail triangle index k: k < vertCount -> the polygon's k-th vertex,
+			// otherwise the (k - vertCount)-th detail vertex of this polygon.
+			auto ToOut = [&](unsigned char K) -> uint32
+			{
+				return K < Poly.vertCount ? PolyVertBase + Poly.verts[K]
+				                          : DetailVertBase + (K - Poly.vertCount);
+			};
+
+			for (int32 t = 0; t < Detail.triCount; ++t)
+			{
+				const unsigned char* Tri = &Tile.detailTris[(Detail.triBase + t) * 4];
+				// Y<->Z swap is a reflection: reverse the winding again (0, 2, 1) so the
+				// triangle faces +Z in engine space (same rule as NavGeometry::Gather).
+				Out.TriangleIndices.Add(ToOut(Tri[0]));
+				Out.TriangleIndices.Add(ToOut(Tri[2]));
+				Out.TriangleIndices.Add(ToOut(Tri[1]));
+			}
+
+			for (int32 j = 0; j < Poly.vertCount; ++j)
+			{
+				// 0 = no neighbor. Internal links store poly index + 1; DT_EXT_LINK marks a tile
+				// portal, which only appears with a tiled build (Step 9) and is not a wall.
+				if (Poly.neis[j] == 0)
+				{
+					Out.EdgeIndices.Add(PolyVertBase + Poly.verts[j]);
+					Out.EdgeIndices.Add(PolyVertBase + Poly.verts[(j + 1) % Poly.vertCount]);
+				}
+			}
+		}
+	}
+}
+
 FNavigationSystem::~FNavigationSystem()
 {
 	Unload();
@@ -159,21 +223,21 @@ void FNavigationSystem::GetNavMeshDebugData(FNavDebugMesh& OutDebugMesh, int32 A
 	OutDebugMesh.EdgeIndices.Empty();
 
 	const FNavMeshData* Data = GetNavMeshData(AgentIndex);
-	if (!Data)
+	if (!Data || !Data->NavMesh)
 	{
 		return;
 	}
 
-	// Stub: 10m x 10m flat quad (cm) so B can test NavMesh overlay rendering.
-	// Shrunk by AgentRadius to mimic erosion, so different agents look different.
-	const float Half = 500.0f - Data->Config.AgentRadius;
-	OutDebugMesh.Vertices.Add(FVector(-Half, -Half, 5.0f));
-	OutDebugMesh.Vertices.Add(FVector(Half, -Half, 5.0f));
-	OutDebugMesh.Vertices.Add(FVector(Half, Half, 5.0f));
-	OutDebugMesh.Vertices.Add(FVector(-Half, Half, 5.0f));
-
-	OutDebugMesh.TriangleIndices = {0, 1, 2, 0, 2, 3};
-	OutDebugMesh.EdgeIndices = {0, 1, 1, 2, 2, 3, 3, 0};
+	// One tile today (Step 3); the loop already covers a tiled build (Step 9).
+	const dtNavMesh& NavMesh = *Data->NavMesh;
+	for (int32 i = 0; i < NavMesh.getMaxTiles(); ++i)
+	{
+		const dtMeshTile* Tile = NavMesh.getTile(i);
+		if (Tile && Tile->header)
+		{
+			AppendTileDebugMesh(*Tile, OutDebugMesh);
+		}
+	}
 }
 
 void FNavigationSystem::Unload()
