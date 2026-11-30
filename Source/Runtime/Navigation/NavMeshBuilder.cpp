@@ -49,10 +49,29 @@ namespace
 		{
 		}
 
+		// One line instead of one warning per removed triangle (hundreds on real terrain).
+		void LogDanglingFaceSummary(const FString& AgentName) const
+		{
+			if (DanglingFaces > 0)
+			{
+				KRS_LOG(Info, "[Navigation] Recast build '{}': {} dangling detail triangles removed "
+				              "(rcBuildPolyMeshDetail 'delaunayHull' warning; polygons are unaffected, "
+				              "only the height detail at those spots is coarser).",
+				        AgentName, DanglingFaces);
+			}
+		}
+
 	protected:
 		void doLog(const rcLogCategory Category, const char* Message, const int Length) override
 		{
 			const std::string_view Text(Message, static_cast<size_t>(Length));
+			// RecastMeshDetail.cpp delaunayHull: "Removing dangling face %d [%d,%d,%d]."
+			// Recast drops a triangle its hull triangulation could not close. Count it, log once.
+			if (Category == RC_LOG_WARNING && Text.starts_with("delaunayHull: Removing dangling face"))
+			{
+				++DanglingFaces;
+				return;
+			}
 			if (Category == RC_LOG_ERROR)
 			{
 				KRS_LOG(Error, "[Navigation][Recast] {}", Text);
@@ -62,6 +81,9 @@ namespace
 				KRS_LOG(Warning, "[Navigation][Recast] {}", Text);
 			}
 		}
+
+	private:
+		int32 DanglingFaces = 0;
 	};
 
 	struct FHeightfieldDeleter
@@ -222,8 +244,10 @@ bool NavMeshBuilder::Build(const FNavRecastGeometry& Geometry, const FNavAgentCo
 	// The poly mesh is flat per polygon (quantized cells). The detail mesh adds sampled heights so
 	// projected points and paths follow slopes and the terrain surface (Step 5/6).
 	OutResult.DetailMesh.reset(rcAllocPolyMeshDetail());
-	if (!OutResult.DetailMesh ||
-	    !rcBuildPolyMeshDetail(&Context, *OutResult.PolyMesh, *Compact, Config.detailSampleDist, Config.detailSampleMaxError, *OutResult.DetailMesh))
+	const bool bDetailOk = OutResult.DetailMesh &&
+	    rcBuildPolyMeshDetail(&Context, *OutResult.PolyMesh, *Compact, Config.detailSampleDist, Config.detailSampleMaxError, *OutResult.DetailMesh);
+	Context.LogDanglingFaceSummary(AgentName); // the only stage that emits them
+	if (!bDetailOk)
 	{
 		return Fail("rcBuildPolyMeshDetail");
 	}
