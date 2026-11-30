@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Types.h"
+#include "Math/Vector.h"
 
 class UWorld;
 class FLineBatcher;
@@ -10,10 +11,16 @@ class FLineBatcher;
 // B's overlay (semi-transparent fill + depth bias) replaces this; it is not part of the B/C contract.
 namespace NavDebugDraw
 {
-	extern bool bShow;      // NAV SHOW 0|1
+	extern bool bShow;       // NAV SHOW 0|1
 	extern int32 AgentIndex; // NAV SHOW 1 <AgentIndex>
 
-	// Boundary edges (bright) first, then detail triangle edges (dim): if the shared
-	// line budget overflows, the interior is what gets dropped.
-	void Draw(const UWorld* World, FLineBatcher* Lines);
+	// FLineBatcher holds 65536 vertices (32768 lines) per frame for all debug drawing and silently
+	// drops the rest. The NavMesh uses at most this many, leaving room for collision shapes etc.
+	constexpr int32 MaxLines = 24000;
+	// When the whole NavMesh does not fit: detail triangles only within this distance of the camera.
+	constexpr float NearTriangleRadius = 5000.0f; // cm
+
+	// Boundary edges (bright) first, then detail triangle edges (dim): all of them if they fit in
+	// MaxLines, otherwise the triangles nearest ViewLocation. Logs one warning when lines are dropped.
+	void Draw(const UWorld* World, FLineBatcher* Lines, const FVector& ViewLocation);
 }

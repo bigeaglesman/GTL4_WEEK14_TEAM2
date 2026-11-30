@@ -5,6 +5,7 @@
 
 #include "Math/EngineMath.h"
 
+#include "DetourCommon.h"       // dtDistancePtSegSqr2D (debug boundary edges)
 #include "DetourNavMesh.h"      // dtFreeNavMesh (Unload)
 #include "DetourNavMeshQuery.h" // dtFreeNavMeshQuery (Unload); queries in Step 5/6
 
@@ -17,7 +18,8 @@ namespace
 	//    can index them directly), then each polygon's extra detail vertices.
 	//  - TriangleIndices: each polygon expanded into its detail triangles (the height-corrected
 	//    surface Detour itself uses for closestPointOnPoly), not the flat polygon fan.
-	//  - EdgeIndices: polygon edges with no neighbor (neis[j] == 0) = the NavMesh boundary.
+	//  - EdgeIndices: polygon edges with no neighbor (neis[j] == 0) = the NavMesh boundary, traced along
+	//    the detail triangle edges on them so the line follows the ground like the surface does.
 	void AppendTileDebugMesh(const dtMeshTile& Tile, FNavDebugMesh& Out)
 	{
 		const dtMeshHeader& Header = *Tile.header;
@@ -60,11 +62,54 @@ namespace
 				Out.TriangleIndices.Add(ToOut(Tri[1]));
 			}
 
+			// Recast position of detail triangle index K (same rule as ToOut)
+			auto RecastPos = [&](unsigned char K) -> const float*
+			{
+				return K < Poly.vertCount ? &Tile.verts[Poly.verts[K] * 3]
+				                          : &Tile.detailVerts[(Detail.vertBase + K - Poly.vertCount) * 3];
+			};
+
 			for (int32 j = 0; j < Poly.vertCount; ++j)
 			{
 				// 0 = no neighbor. Internal links store poly index + 1; DT_EXT_LINK marks a tile
 				// portal, which only appears with a tiled build (Step 9) and is not a wall.
-				if (Poly.neis[j] == 0)
+				if (Poly.neis[j] != 0)
+				{
+					continue;
+				}
+
+				// A polygon edge can be 12 m long, and the detail mesh puts extra points along it to follow
+				// the ground. Draw the detail triangle edges lying on this polygon edge (flagged
+				// DT_DETAIL_EDGE_BOUNDARY), not the straight corner-to-corner line that cuts through hills.
+				// Same approach as Detour's duDebugDrawNavMesh (drawPolyBoundaries).
+				const float* E0 = &Tile.verts[Poly.verts[j] * 3];
+				const float* E1 = &Tile.verts[Poly.verts[(j + 1) % Poly.vertCount] * 3];
+				constexpr float OnEdgeDistSqr = 0.1f * 0.1f; // cm^2: detail edge points are exact lerps of the corners
+				bool bFound = false;
+				for (int32 t = 0; t < Detail.triCount; ++t)
+				{
+					const unsigned char* Tri = &Tile.detailTris[(Detail.triBase + t) * 4];
+					for (int32 k = 0; k < 3; ++k)
+					{
+						if ((dtGetDetailTriEdgeFlags(Tri[3], k) & DT_DETAIL_EDGE_BOUNDARY) == 0)
+						{
+							continue;
+						}
+						const unsigned char A = Tri[k], B = Tri[(k + 1) % 3];
+						float T;
+						if (dtDistancePtSegSqr2D(RecastPos(A), E0, E1, T) < OnEdgeDistSqr &&
+						    dtDistancePtSegSqr2D(RecastPos(B), E0, E1, T) < OnEdgeDistSqr)
+						{
+							Out.EdgeIndices.Add(ToOut(A));
+							Out.EdgeIndices.Add(ToOut(B));
+							bFound = true;
+						}
+					}
+				}
+
+				// No flagged detail edge (e.g. Recast dropped a "dangling" detail triangle there):
+				// fall back to the straight edge so the boundary loop stays closed.
+				if (!bFound)
 				{
 					Out.EdgeIndices.Add(PolyVertBase + Poly.verts[j]);
 					Out.EdgeIndices.Add(PolyVertBase + Poly.verts[(j + 1) % Poly.vertCount]);
