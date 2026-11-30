@@ -41,6 +41,9 @@ public:
 	// 그래서 카메라를 먼 청크 가까이로 옮겨도 고정한 순간의 LOD와 모핑 상태를 그대로 볼 수 있다 (UE의 FreezeRendering).
 	static inline bool bFreezeLOD = false;
 
+	// 마지막 GetDynamicMeshElements에서 그린 정수 LOD. stat landscape가 LOD별 섹션 수를 셀 때 읽는다
+	int32 GetLastRenderedLOD() const { return LastRenderedLOD; }
+
 private:
 	// LOD를 고를 때 필요한 카메라 정보만 따로 둔다. 그림자 패스나 FreezeRendering 중에는 저장해 둔 값을 쓴다
 	struct FLODView
@@ -89,6 +92,7 @@ private:
 	// 팩토리 하나를 매번 다시 묶으면, 한 프레임에 뷰포트마다 LOD가 다를 때 패킷들이 마지막에 묶인 인덱스 버퍼를 같이 가리키게 된다.
 	FLandscapeVertexFactory VertexFactories[MaxLODs];
 	int32 NumLODs = 0;
+	int32 LastRenderedLOD = 0;
 
 	// ALandscape::LOD0ScreenSize의 사본. UpdateRenderState에서 갱신한다
 	float LOD0ScreenSize = 0.5f;

@@ -25,6 +25,8 @@
 #include "Render/SkeletalMeshObject.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Components/ParticleSystemComponent.h"
+#include "Components/LandscapeComponent.h"
+#include "Engine/LandscapeSceneProxy.h"
 #include "Particles/ParticleEmitterInstance.h"
 #include "Physics/PhysicsStats.h"
 #include "Editor/Gizmo/Gizmo.h"
@@ -676,6 +678,40 @@ void FViewportsPanel::DrawStatOverlay(ImDrawList* DrawList, const ImVec2& ViewMi
 			Line.Values[1] = std::to_string(Counter->GetMax());
 			ProfileLines.Add(Line);
 		}
+	}
+
+	if (FStatOverlay::IsEnabled(EStatFlags::Landscape))
+	{
+		// 전체 섹션 수는 이 뷰포트 월드에 등록된 컴포넌트 수다. 나머지는 이 뷰의 패킷 수집 결과다
+		const UWorld* World = Client->GetWorld();
+		uint32 TotalSections = 0;
+		for (TObjectIterator<ULandscapeComponent> It; It; ++It)
+		{
+			if (It->IsRegistered() && It->GetWorld() == World)
+				++TotalSections;
+		}
+		const uint32 Rendered = Stats.LandscapeSectionsRendered;
+		const double SavedPercent = Stats.LandscapeTrianglesAtLOD0 > 0
+		                                ? 100.0 * (1.0 - static_cast<double>(Stats.LandscapeTriangles) / static_cast<double>(Stats.LandscapeTrianglesAtLOD0))
+		                                : 0.0;
+
+		Lines.Add({std::format("Landscape{}", FLandscapeSceneProxy::bFreezeLOD ? "  (FreezeRendering)" : ""), TitleColor});
+		Lines.Add({std::format("  Sections {} / {}  (culled {})", Rendered, TotalSections,
+		                       TotalSections > Rendered ? TotalSections - Rendered : 0),
+		           ValueColor});
+		Lines.Add({std::format("  Draw Calls {}  (per pass)", Stats.LandscapeDrawCalls), ValueColor});
+		Lines.Add({std::format("  Triangles {}  (all LOD 0: {}, -{:.1f}%)", Stats.LandscapeTriangles,
+		                       Stats.LandscapeTrianglesAtLOD0, SavedPercent),
+		           ValueColor});
+
+		// 그린 섹션이 있는 LOD만 한 줄에 이어 쓴다. 예: "LOD 0:4  1:12  2:20"
+		FString LODLine = "  LOD";
+		for (int32 LOD = 0; LOD < FRenderStats::MaxLandscapeStatLODs; ++LOD)
+		{
+			if (Stats.LandscapeLODCounts[LOD] > 0)
+				LODLine += std::format("  {}:{}", LOD, Stats.LandscapeLODCounts[LOD]);
+		}
+		Lines.Add({Rendered > 0 ? LODLine : FString("  LOD -"), ValueColor});
 	}
 
 	if (Lines.Num() == 0 && ProfileLines.Num() == 0)

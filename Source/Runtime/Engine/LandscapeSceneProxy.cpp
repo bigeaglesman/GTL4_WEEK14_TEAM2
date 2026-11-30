@@ -201,6 +201,7 @@ void FLandscapeSceneProxy::GetDynamicMeshElements(FRenderQueue& Queue, const FVi
 	const FLandscapeVertexFactory& VertexFactory = VertexFactories[LOD];
 	if (!VertexFactory.IsValid())
 		return;
+	LastRenderedLOD = LOD;
 
 	for (int32 Index = 0; Index < RenderState->Sections.Num(); ++Index)
 	{

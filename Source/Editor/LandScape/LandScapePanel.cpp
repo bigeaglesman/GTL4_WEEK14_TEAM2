@@ -57,9 +57,12 @@ void FLandScapePanel::OnRender()
 	DrawModeBar();
 	ImGui::Separator();
 
-	// 언리얼처럼 "관리 > 신규" 화면에 있는 동안 뷰포트에 만들어질 영역을 보여 준다
+	// "관리 > 신규 > 파일에서 임포트" 화면에서 하이트맵을 읽어 둔 동안만 만들어질 지형을 보여 준다.
+	// 파일이 없으면 그릴 높이가 없으므로 끈다
 	EdMode->SetNewLandscapePreviewVisible(CurrentMode == ELandscapeMode::Manage &&
-	                                      CurrentManageTool == ELandscapeManageTool::New);
+	                                      CurrentManageTool == ELandscapeManageTool::New &&
+	                                      CurrentCreateSubTab == ELandscapeCreateSubTab::ImportFromFile &&
+	                                      EdMode->HasImportHeightData());
 
 	switch (CurrentMode)
 	{
@@ -205,6 +208,9 @@ void FLandScapePanel::DrawNewLandscapeSection()
 					{
 						Settings.HeightmapWidth = CandidateWidth;
 						Settings.HeightmapHeight = CandidateHeight;
+						// RAW는 해상도에 따라 같은 바이트가 다른 모양이 되므로 크기를 다시 맞추고 다시 읽는다
+						FitToData();
+						EdMode->RefreshImportHeightData();
 					}
 					if (bSelected)
 					{
@@ -245,6 +251,9 @@ void FLandScapePanel::DrawNewLandscapeSection()
 				if (ImGui::Selectable(ItemLabel, bSelected))
 				{
 					Settings.SectionSizeQuads = Quads;
+					// 하이트맵을 고른 상태면 바뀐 섹션 크기로 컴포넌트 수를 다시 맞춘다
+					if (EdMode->HasImportHeightData())
+						FitToData();
 				}
 				if (bSelected)
 				{
@@ -270,6 +279,8 @@ void FLandScapePanel::DrawNewLandscapeSection()
 				if (ImGui::Selectable(ItemLabel, bSelected))
 				{
 					Settings.SectionsPerComponent = Sections;
+					if (EdMode->HasImportHeightData())
+						FitToData();
 				}
 				if (bSelected)
 				{
@@ -427,26 +438,42 @@ void FLandScapePanel::UpdateHeightmapResolutionFromFile(const FString& FilePath)
 
 	if (HeightmapResolutionCandidates.IsEmpty())
 	{
+		// 읽을 수 없는 파일이면 이전 파일의 미리보기가 남지 않게 캐시를 비운다
+		EdMode->RefreshImportHeightData();
 		return;
 	}
 
 	// 지금 설정이 후보에 있으면 유지하고, 없으면 첫 후보(정사각형 우선)로 바꾼다.
+	bool bKeepResolution = false;
 	for (const FLandscapeFileResolution& Candidate : HeightmapResolutionCandidates)
 	{
 		if (Settings.HeightmapWidth == static_cast<int32>(Candidate.Width) &&
 		    Settings.HeightmapHeight == static_cast<int32>(Candidate.Height))
 		{
-			return;
+			bKeepResolution = true;
+			break;
 		}
 	}
-	Settings.HeightmapWidth = static_cast<int32>(HeightmapResolutionCandidates[0].Width);
-	Settings.HeightmapHeight = static_cast<int32>(HeightmapResolutionCandidates[0].Height);
+	if (!bKeepResolution)
+	{
+		Settings.HeightmapWidth = static_cast<int32>(HeightmapResolutionCandidates[0].Width);
+		Settings.HeightmapHeight = static_cast<int32>(HeightmapResolutionCandidates[0].Height);
+	}
+
+	// 파일과 해상도가 정해졌으니 컴포넌트 수를 파일에 맞추고 미리보기용 높이를 읽는다.
+	// UE도 임포트 파일을 고르면 크기를 자동으로 고른다 (ChooseBestComponentSizeForImport). 섹션 크기는 사용자가 고른 값을 유지한다
+	FitToData();
+	EdMode->RefreshImportHeightData();
 }
 
 void FLandScapePanel::FitToData()
 {
 	FLandscapeImportSettings& Settings = EdMode->GetUISettings();
+	// 컴포넌트는 정점이 아니라 쿼드 단위로 나눈다. 정점 W개 = 쿼드 W - 1개이고, 컴포넌트 N개는 N * Q + 1 정점이다.
+	// 정점 수로 나누면 1025(= 16 * 64 + 1)가 17칸이 되어, 파일보다 64칸 넓고 남는 줄이 가장자리 높이로 채워진다
 	const int32 QuadsPerComponent = (std::max)(1, Settings.SectionSizeQuads * Settings.SectionsPerComponent);
-	Settings.ComponentCountX = std::clamp((Settings.HeightmapWidth + QuadsPerComponent - 1) / QuadsPerComponent, 1, 64);
-	Settings.ComponentCountY = std::clamp((Settings.HeightmapHeight + QuadsPerComponent - 1) / QuadsPerComponent, 1, 64);
+	const int32 QuadsX = (std::max)(Settings.HeightmapWidth - 1, 1);
+	const int32 QuadsY = (std::max)(Settings.HeightmapHeight - 1, 1);
+	Settings.ComponentCountX = std::clamp((QuadsX + QuadsPerComponent - 1) / QuadsPerComponent, 1, 64);
+	Settings.ComponentCountY = std::clamp((QuadsY + QuadsPerComponent - 1) / QuadsPerComponent, 1, 64);
 }
