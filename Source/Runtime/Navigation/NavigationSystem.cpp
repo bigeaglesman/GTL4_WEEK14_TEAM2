@@ -278,9 +278,20 @@ int32 FNavigationSystem::FindBestAgentIndex(const FNavAgentProperties& Props) co
 		}
 	}
 
-	// Nothing fits: use the largest (agents are registered small -> large).
-	// TODO: log a warning; the path may be too tight for this actor.
-	return Best != INDEX_NONE ? Best : NavMeshes.Num() - 1;
+	if (Best != INDEX_NONE)
+	{
+		return Best;
+	}
+
+	// Nothing fits: use the largest (agents are registered small -> large). Its NavMesh was eroded
+	// for a smaller body, so paths may squeeze through gaps this actor does not fit.
+	// Actors call this once and cache the index (header rule), so one line per call is not spam.
+	const int32 Fallback = NavMeshes.Num() - 1;
+	const FNavAgentConfig& C = NavMeshes[Fallback].Config;
+	KRS_LOG(Warning, "[Navigation] No agent fits body (r={:.0f}, h={:.0f}). Using the largest, '{}' (r={:.0f}, h={:.0f}): "
+	                 "paths may be too tight. Register a larger FNavAgentConfig.",
+	        Props.Radius, Props.Height, C.Name.ToString(), C.AgentRadius, C.AgentHeight);
+	return Fallback;
 }
 
 const FNavMeshData* FNavigationSystem::GetNavMeshData(int32 AgentIndex) const

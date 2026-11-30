@@ -2,6 +2,7 @@
 #include "Navigation/NavWorldSource.h"
 
 #include "Components/LandscapeComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -60,4 +61,56 @@ int32 NavWorldSource::CollectLandscape(const UWorld& World, FNavSourceMesh& OutT
 	}
 
 	return NumComponents;
+}
+
+int32 NavWorldSource::CollectStaticMeshes(const UWorld& World, TArray<FNavStaticMeshInstance>& OutInstances)
+{
+	int32 NumAdded = 0;
+	int32 NumSkipped = 0; // Static mesh components left out by AffectsNavigation (for the log)
+
+	for (const ULevel* Level : World.GetLevels())
+	{
+		if (!Level)
+			continue;
+
+		for (const AActor* Actor : Level->GetActors())
+		{
+			if (!Actor)
+				continue;
+
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				const UStaticMeshComponent* MeshComponent = Cast<UStaticMeshComponent>(Component);
+				if (!MeshComponent)
+					continue;
+
+				const FStaticMeshData* Mesh = MeshComponent->GetMeshData();
+				if (!Mesh || Mesh->Indices.Num() < 3)
+					continue;
+
+				const bool bMovable = MeshComponent->GetMobility() == EComponentMobility::Movable;
+				const bool bHasCollision = MeshComponent->GetCollisionEnabled() != ECollisionEnabled::NoCollision;
+				if (!AffectsNavigation(bMovable, bHasCollision, MeshComponent->IsEditorIcon()))
+				{
+					++NumSkipped;
+					continue;
+				}
+
+				// Zero copy: the asset's vertices are shared by every instance of the mesh.
+				// NavGeometry::Gather applies this matrix (and fixes the winding of mirrored ones).
+				FNavStaticMeshInstance Instance;
+				Instance.MeshData = Mesh;
+				Instance.WorldTransform = MeshComponent->GetWorldMatrix();
+				OutInstances.Add(Instance);
+				++NumAdded;
+			}
+		}
+	}
+
+	if (NumSkipped > 0)
+	{
+		KRS_LOG(Info, "[Navigation] {} static meshes left out of the NavMesh (Movable, NoCollision or editor icon). "
+		              "Set Mobility to Static for level geometry.", NumSkipped);
+	}
+	return NumAdded;
 }
