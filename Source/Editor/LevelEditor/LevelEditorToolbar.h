@@ -6,12 +6,25 @@
 #include "Editor/EditorUI/EditorCommand.h"
 #include "Editor/KurisuEd/PlayInEditorDataTypes.h"
 
+enum class ELevelEditorMode
+{
+	Select,
+	LandScape
+};
+
 class FLevelEditorToolbar
 {
 public:
 	~FLevelEditorToolbar() = default;
 
 	void SetCommands(const TArray<FEditorCommand>& InCommands) { Commands = InCommands; }
+	// 레벨 에디터 모드(Select / Landscape) 선택 드롭다운 바인딩. FLevelEditorTab이 상태를 소유한다.
+	void SetModeBinding(std::function<ELevelEditorMode()> InGetMode,
+	                    std::function<void(ELevelEditorMode)> InSetMode)
+	{
+		GetEditorMode = std::move(InGetMode);
+		SetEditorMode = std::move(InSetMode);
+	}
 	// Play 그룹 끝에 PIE 실행 위치 선택 메뉴를 붙인다. 엔진이 상태를 소유한다.
 	void SetPlayModeBinding(std::function<EPlayModeType()> InGetPlayMode,
 	                        std::function<void(EPlayModeType)> InSetPlayMode, std::function<bool()> InCanChangePlayMode)
@@ -54,12 +67,15 @@ public:
 	static constexpr float Height = 40.0f;
 
 private:
+	void DrawModeGroup();
 	void DrawPlacementGroup();
 	void DrawPlayGroup();
 	void DrawPlayModeMenu();
 
 	bool bIsOpen = true;
 	TArray<FEditorCommand> Commands;
+	std::function<ELevelEditorMode()> GetEditorMode;
+	std::function<void(ELevelEditorMode)> SetEditorMode;
 	std::function<EPlayModeType()> GetPlayMode;
 	std::function<void(EPlayModeType)> SetPlayMode;
 	std::function<bool()> CanChangePlayMode;

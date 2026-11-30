@@ -266,6 +266,10 @@ void FLevelEditorViewportClient::Draw(const FSceneView* View, FScenePassCallback
 				DrawPhysicsDebug(GetWorld(), LineBatcher, Settings.ShowFlags.PhysicsBodies, Settings.ShowFlags.PhysicsConstraints);
 			if (const UWorld* World = GetWorld(); Settings.ShowFlags.ClothCollision && World)
 				World->DrawClothCollisionDebug(*LineBatcher);
+			// Landscape 모드 "관리 > 신규": 만들어질 영역과 컴포넌트·섹션 경계. 지형에 묻히지 않게 깊이 검사 없이 그린다.
+			if (const FEdModeLandscape* LandscapeMode = GEditor->GetEdModeLandscape();
+			    LandscapeMode && LandscapeMode->IsNewLandscapePreviewVisible() && GetWorld() == GEditor->GetEditorWorld())
+				LandscapeMode->DrawNewLandscapePreview(*LineBatcher);
 			LineBatcher->SetDepthTest(false);
 			LineBatcher->OnRender(SceneView.ViewProjectionMatrix);
 			LineBatcher->SetDepthTest(true);
