@@ -3,6 +3,11 @@
 
 #include "Math/EngineMath.h"
 
+#include "Recast.h"
+#include "DetourNavMesh.h"
+#include "DetourNavMeshBuilder.h"
+#include "DetourNavMeshQuery.h"
+
 #include <cfloat>
 
 FNavigationSystem::~FNavigationSystem()
@@ -157,7 +162,9 @@ void FNavigationSystem::Unload()
 {
 	for (int32 i = 0; i < NavMeshes.Num(); ++i)
 	{
-		// TODO: dtFreeNavMeshQuery(NavMeshes[i].NavQuery); dtFreeNavMesh(NavMeshes[i].NavMesh);
+		// Query first: it holds a pointer to the NavMesh. Both functions accept nullptr.
+		dtFreeNavMeshQuery(NavMeshes[i].NavQuery);
+		dtFreeNavMesh(NavMeshes[i].NavMesh);
 		NavMeshes[i].NavQuery = nullptr;
 		NavMeshes[i].NavMesh = nullptr;
 	}
