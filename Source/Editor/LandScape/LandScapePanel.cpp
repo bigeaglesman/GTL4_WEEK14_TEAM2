@@ -15,7 +15,8 @@
 
 namespace
 {
-	constexpr int32 GSectionSizeOptions[] = {7, 15, 31, 63, 127, 255};
+	// 2의 거듭제곱만 둔다. SectionsPerComponent(1, 2)를 곱해도 2의 거듭제곱이라 컴포넌트 Q가 LOD 간격으로 나누어떨어진다
+	constexpr int32 GSectionSizeOptions[] = {8, 16, 32, 64, 128, 256};
 	constexpr int32 GSectionsPerComponentOptions[] = {1, 2};
 	// RAW 해상도 후보로 인정할 최대 가로:세로 비율. 이보다 길쭉한 조합은 하이트맵으로 보지 않는다.
 	constexpr uint64 GMaxRawAspectRatio = 4;

@@ -7,6 +7,20 @@ ALandscape::ALandscape()
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>("LandscapeRoot"));
 }
 
+void ALandscape::PostEditChangeProperty(const FProperty& Property)
+{
+	// 프록시는 UpdateRenderState에서 이 값을 복사해 두므로, 바뀌면 다시 읽게 한다
+	if (Property.Name == "LOD0ScreenSize")
+	{
+		for (ULandscapeComponent* Comp : LandscapeComponents)
+		{
+			if (Comp)
+				Comp->MarkRenderStateDirty();
+		}
+	}
+	Super::PostEditChangeProperty(Property);
+}
+
 void ALandscape::Import(const TArray<uint16>& Heights, int32 SectionSizeQuads, int32 SectionsPerComponent,
                         int32 InCountX, int32 InCountY)
 {

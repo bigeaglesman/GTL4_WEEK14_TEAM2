@@ -5,8 +5,8 @@
 #include "Collision/Ray.h"
 #include "Engine/LandscapeSceneProxy.h"
 #include "Render/Material.h"
-#include "Render/RenderCommand.h"
 #include "Render/Vertex.h"
+#include "Engine/LandscapeSharedBuffers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -89,7 +89,7 @@ void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, i
 		return ToLocalHeight(GlobalHeights[gy * GlobalResolutionX + gx]);
 	};
 
-	TArray<FLandscapeVertex> Vertices;
+	TArray<FLandscapeVertex>& Vertices = RenderVertices;
 	Vertices.SetNum(Verts * Verts);
 
 	float MinZ = FLT_MAX;
@@ -128,36 +128,12 @@ void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, i
 		}
 	}
 
-	// 쿼드마다 삼각형 2개. Cross(B - A, C - A)가 +Z를 향하는 순서가 앞면이다 (GeometryGenerator::CreatePlane과 같은 감기).
-	TArray<uint32> Indices;
-	Indices.Reserve(static_cast<uint32>(Q * Q * 6));
-	for (int32 y = 0; y < Q; ++y)
-	{
-		for (int32 x = 0; x < Q; ++x)
-		{
-			const uint32 V00 = static_cast<uint32>(y * Verts + x);
-			const uint32 V10 = V00 + 1;
-			const uint32 V01 = V00 + static_cast<uint32>(Verts);
-			const uint32 V11 = V01 + 1;
-
-			Indices.Add(V00);
-			Indices.Add(V10);
-			Indices.Add(V11);
-
-			Indices.Add(V00);
-			Indices.Add(V11);
-			Indices.Add(V01);
-		}
-	}
+	// 인덱스는 Q에만 의존하므로 여기서 만들지 않는다. 프록시가 FLandscapeSharedBuffers에서 LOD별로 받아 쓴다.
 
 	LocalBounds = FBox(FVector(0.0f, 0.0f, MinZ), FVector(static_cast<float>(Q), static_cast<float>(Q), MaxZ));
+	++RenderDataVersion;
 
-	VertexBuffer = RenderCommand::CreateStaticVertexBuffer(
-	    Vertices.GetData(), sizeof(FLandscapeVertex) * static_cast<uint32>(Vertices.Num()), sizeof(FLandscapeVertex));
-	IndexBuffer = RenderCommand::CreateStaticIndexBuffer(Indices.GetData(), static_cast<uint32>(Indices.Num()));
-	VertexFactory.Init(VertexBuffer.get(), IndexBuffer.get());
-
-	// 프록시가 새 버퍼로 섹션을 다시 만들고, 바뀐 Bounds로 컬링하게 한다
+	// 프록시가 바뀐 버전을 보고 정점 버퍼를 다시 올리고, 바뀐 Bounds로 컬링하게 한다
 	MarkRenderStateDirty();
 	OnTransformDirty();
 }
