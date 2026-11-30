@@ -1,5 +1,6 @@
 #include "EnginePCH.h"
 #include "NavigationSystem.h"
+#include "Navigation/NavGeometry.h"
 
 #include "Math/EngineMath.h"
 
@@ -16,18 +17,25 @@ FNavigationSystem::~FNavigationSystem()
 }
 
 bool FNavigationSystem::BuildNavigation(
-    const FNavSourceMesh& /*TerrainLOD0*/,
-    const TArray<FNavStaticMeshInstance>& /*StaticMeshes*/,
+    const FNavSourceMesh& TerrainLOD0,
+    const TArray<FNavStaticMeshInstance>& StaticMeshes,
     const TArray<FNavAgentConfig>& Agents)
 {
 	Unload();
 	if (Agents.Num() == 0)
 	{
+		KRS_LOG(Error, "[Navigation] BuildNavigation called without any agent config.");
 		return false;
 	}
 
-	// TODO: Gather once -> convert to Recast coords (x,y,z)->(x,z,y), winding (i0,i2,i1)
-	//       -> shared triangle array used by every agent below.
+	// Gather once: world transform + Recast coords + winding flip. Shared by every agent below.
+	FNavRecastGeometry Geometry;
+	if (!NavGeometry::Gather(TerrainLOD0, StaticMeshes, Geometry))
+	{
+		// TODO(Step 3): return false here once the stub data below is replaced by real Detour data.
+		// Kept for now so B/C callers that pass empty input still get the stub path/overlay.
+		KRS_LOG(Warning, "[Navigation] No input triangles. Building stub NavMesh data only.");
+	}
 
 	for (int32 i = 0; i < Agents.Num(); ++i)
 	{
