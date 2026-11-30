@@ -7,12 +7,29 @@
 
 #include "DetourCommon.h"       // dtDistancePtSegSqr2D (debug boundary edges)
 #include "DetourNavMesh.h"      // dtFreeNavMesh (Unload)
-#include "DetourNavMeshQuery.h" // dtFreeNavMeshQuery (Unload); queries in Step 5/6
+#include "DetourNavMeshQuery.h" // dtFreeNavMeshQuery (Unload), findNearestPoly (Step 5), dtQueryFilter
 
 #include <cfloat>
+#include <cmath>
 
 namespace
 {
+	// One filter shared by every query (ProjectPointToNavigation now, FindPath in Step 6).
+	// Accepts polygons with the Walk flag (set on every walkable poly in CreateDetourNavMesh);
+	// area costs stay at Detour's default 1.0 because there is a single area type.
+	// Built once on first use (thread-safe static init) and only read afterwards: Detour takes it as const.
+	const dtQueryFilter& GetDefaultQueryFilter()
+	{
+		static const dtQueryFilter Filter = []
+		{
+			dtQueryFilter F;
+			F.setIncludeFlags(NavPolyFlags::Walk);
+			F.setExcludeFlags(0);
+			return F;
+		}();
+		return Filter;
+	}
+
 	// Appends one Detour tile to the debug mesh in engine space (Z-up).
 	//  - Vertices: the tile's polygon vertices first (shared by every polygon, so boundary edges
 	//    can index them directly), then each polygon's extra detail vertices.
@@ -256,8 +273,36 @@ bool FNavigationSystem::ProjectPointToNavigation(const FVector& Point, FVector& 
 		return false;
 	}
 
-	// Stub: return input as-is. TODO: Data->NavQuery->findNearestPoly with Data->Config.QueryExtent
-	OutProjected = Point;
+	float Center[3];
+	float Extent[3];
+	NavGeometry::ToRecast(Point, Center);
+	// Extent is a half size per axis, not a position, but the axes swap the same way:
+	// engine (50, 50, 250) = 2.5 m up/down -> Recast (50, 250, 50) with Y as the vertical axis.
+	NavGeometry::ToRecast(Data->Config.QueryExtent, Extent);
+
+	dtPolyRef Ref = 0;
+	float Nearest[3];
+	// Detour validates Center/Extent (non-finite -> DT_INVALID_PARAM) and leaves Ref at 0 if nothing is found.
+	const dtStatus Status = Data->NavQuery->findNearestPoly(Center, Extent, &GetDefaultQueryFilter(), &Ref, Nearest);
+	if (dtStatusFailed(Status) || Ref == 0)
+	{
+		return false;
+	}
+
+	// findNearestPoly picks candidates whose polygon *bounds* overlap the box, so the closest point of
+	// an L-shaped or slanted polygon can still lie outside it. Keep the header's promise exactly:
+	// the projected point is within QueryExtent of the input on every axis.
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		if (std::fabs(Nearest[Axis] - Center[Axis]) > Extent[Axis])
+		{
+			return false;
+		}
+	}
+
+	// The NavMesh surface itself (detail mesh height), so it matches FindPath waypoints.
+	// It floats about one CellHeight above the ground on flat terrain: see Step 5 notes in the header.
+	OutProjected = NavGeometry::FromRecast(Nearest);
 	return true;
 }
 
