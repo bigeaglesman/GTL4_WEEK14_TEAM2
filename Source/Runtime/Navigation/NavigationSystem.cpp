@@ -7,14 +7,21 @@
 
 #include "DetourCommon.h"       // dtDistancePtSegSqr2D (debug boundary edges)
 #include "DetourNavMesh.h"      // dtFreeNavMesh (Unload)
-#include "DetourNavMeshQuery.h" // dtFreeNavMeshQuery (Unload), findNearestPoly (Step 5), dtQueryFilter
+#include "DetourNavMeshQuery.h" // dtFreeNavMeshQuery (Unload), findNearestPoly (Step 5), findPath (Step 6), dtQueryFilter
+#include "DetourNode.h"         // dtNodePool (FindPath: closest reachable point for PartialPath)
 
 #include <cfloat>
 #include <cmath>
+#include <cstring>
 
 namespace
 {
-	// One filter shared by every query (ProjectPointToNavigation now, FindPath in Step 6).
+	// FindPath fixed-size buffers (Step 6). 256 polygons is a long corridor for a single-tile NavMesh
+	// (polygons are up to MaxEdgeLength 12 m); hitting the limit is reported as PartialPath, not an error.
+	constexpr int32 NavMaxPathPolys = 256;
+	constexpr int32 NavMaxStraightPathPoints = 256;
+
+	// One filter shared by every query (ProjectPointToNavigation and FindPath).
 	// Accepts polygons with the Walk flag (set on every walkable poly in CreateDetourNavMesh);
 	// area costs stay at Detour's default 1.0 because there is a single area type.
 	// Built once on first use (thread-safe static init) and only read afterwards: Detour takes it as const.
@@ -28,6 +35,41 @@ namespace
 			return F;
 		}();
 		return Filter;
+	}
+
+	// Nearest Walk polygon to Point within the agent's QueryExtent, in Recast space.
+	// Shared by ProjectPointToNavigation and FindPath (Start/End), so "on the NavMesh" means the same thing
+	// for both: InvalidStart/InvalidEnd happen exactly where ProjectPointToNavigation returns false.
+	bool FindNearestPolyInExtent(const dtNavMeshQuery& Query, const FNavAgentConfig& Config, const FVector& Point,
+	                             dtPolyRef& OutRef, float OutNearest[3])
+	{
+		float Center[3];
+		float Extent[3];
+		NavGeometry::ToRecast(Point, Center);
+		// Extent is a half size per axis, not a position, but the axes swap the same way:
+		// engine (50, 50, 250) = 2.5 m up/down -> Recast (50, 250, 50) with Y as the vertical axis.
+		NavGeometry::ToRecast(Config.QueryExtent, Extent);
+
+		OutRef = 0;
+		// Detour validates Center/Extent (non-finite -> DT_INVALID_PARAM) and leaves Ref at 0 if nothing is found.
+		const dtStatus Status = Query.findNearestPoly(Center, Extent, &GetDefaultQueryFilter(), &OutRef, OutNearest);
+		if (dtStatusFailed(Status) || OutRef == 0)
+		{
+			return false;
+		}
+
+		// findNearestPoly picks candidates whose polygon *bounds* overlap the box, so the closest point of
+		// an L-shaped or slanted polygon can still lie outside it. Keep the header's promise exactly:
+		// the result is within QueryExtent of the input on every axis.
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			if (std::fabs(OutNearest[Axis] - Center[Axis]) > Extent[Axis])
+			{
+				OutRef = 0;
+				return false;
+			}
+		}
+		return true;
 	}
 
 	// Appends one Detour tile to the debug mesh in engine space (Z-up).
@@ -134,6 +176,22 @@ namespace
 			}
 		}
 	}
+}
+
+const char* NavPathResultToString(ENavPathResult Result)
+{
+	// switch, not a name table indexed by the value: adding an enum entry cannot shift the names or read
+	// past the table; a value with no case falls through to "Unknown".
+	switch (Result)
+	{
+	case ENavPathResult::Success:        return "Success";
+	case ENavPathResult::PartialPath:    return "PartialPath";
+	case ENavPathResult::NoPath:         return "NoPath";
+	case ENavPathResult::InvalidStart:   return "InvalidStart";
+	case ENavPathResult::InvalidEnd:     return "InvalidEnd";
+	case ENavPathResult::NotInitialized: return "NotInitialized";
+	}
+	return "Unknown";
 }
 
 FNavigationSystem::~FNavigationSystem()
@@ -252,17 +310,120 @@ ENavPathResult FNavigationSystem::FindPath(
 	{
 		return ENavPathResult::NotInitialized;
 	}
+	const dtNavMeshQuery& Query = *Data->NavQuery;
+	const dtQueryFilter& Filter = GetDefaultQueryFilter();
 
-	// Stub: 3-point bent path so B can test path rendering & Path Following (cm)
-	FVector Mid(
-	    (Start.X + End.X) * 0.5f + 200.0f,
-	    (Start.Y + End.Y) * 0.5f,
-	    (Start.Z + End.Z) * 0.5f);
+	// 1) Start/End onto the NavMesh (same rule as ProjectPointToNavigation).
+	dtPolyRef StartRef = 0, EndRef = 0;
+	float StartPos[3], EndPos[3];
+	if (!FindNearestPolyInExtent(Query, Data->Config, Start, StartRef, StartPos))
+	{
+		return ENavPathResult::InvalidStart;
+	}
+	if (!FindNearestPolyInExtent(Query, Data->Config, End, EndRef, EndPos))
+	{
+		return ENavPathResult::InvalidEnd;
+	}
 
-	OutWaypoints.Add(Start);
-	OutWaypoints.Add(Mid);
-	OutWaypoints.Add(End);
-	return ENavPathResult::Success;
+	// 2) Polygon corridor (A* over polygons). With valid refs Detour always returns at least StartRef;
+	//    if End cannot be reached it returns the corridor to the polygon closest to End (DT_PARTIAL_RESULT).
+	dtPolyRef Polys[NavMaxPathPolys];
+	int32 NumPolys = 0;
+	const dtStatus PathStatus = Query.findPath(StartRef, EndRef, StartPos, EndPos, &Filter, Polys, &NumPolys, NavMaxPathPolys);
+	if (dtStatusFailed(PathStatus) || NumPolys == 0)
+	{
+		return ENavPathResult::NoPath;
+	}
+
+	// 3) Partial: unreachable End (island), node pool exhausted (DT_OUT_OF_NODES comes with PARTIAL_RESULT),
+	//    or the corridor did not fit in Polys (DT_BUFFER_TOO_SMALL, last poly != EndRef).
+	//    The funnel must then end on the last corridor polygon, so move the target to its closest point.
+	bool bPartial = dtStatusDetail(PathStatus, DT_PARTIAL_RESULT) || Polys[NumPolys - 1] != EndRef;
+	float PathEnd[3] = {EndPos[0], EndPos[1], EndPos[2]};
+	if (bPartial)
+	{
+		dtPolyRef BestRef = Polys[NumPolys - 1];
+		if (dtStatusFailed(Query.closestPointOnPoly(BestRef, EndPos, PathEnd, nullptr)))
+		{
+			return ENavPathResult::NoPath;
+		}
+
+		// Detour ends a partial corridor at "lastBestNode": the node whose *position* is closest to End.
+		// Node positions are portal midpoints, so a big polygon that runs right up to the goal can lose to a
+		// small one whose entry edge happens to be nearer (test: a ledge reached from the far side, 324 cm
+		// instead of 64 cm). Every node in the pool was reached from Start, so pick the polygon whose
+		// closest point really is nearest to End and route to that point instead.
+		if (dtStatusDetail(PathStatus, DT_PARTIAL_RESULT))
+		{
+			float BestDistSqr = dtVdistSqr(PathEnd, EndPos);
+			const dtNodePool* Pool = Query.getNodePool();
+			for (int32 i = 0; i < Pool->getNodeCount(); ++i)
+			{
+				const dtNode* Node = Pool->getNodeAtIdx(static_cast<unsigned int>(i + 1)); // 1-based
+				float Candidate[3];
+				if (!Node || Node->id == 0 || Node->id == BestRef ||
+				    dtStatusFailed(Query.closestPointOnPoly(Node->id, EndPos, Candidate, nullptr)))
+				{
+					continue;
+				}
+				const float DistSqr = dtVdistSqr(Candidate, EndPos);
+				if (DistSqr < BestDistSqr)
+				{
+					BestDistSqr = DistSqr;
+					BestRef = Node->id;
+					dtVcopy(PathEnd, Candidate);
+				}
+			}
+
+			if (BestRef != Polys[NumPolys - 1])
+			{
+				// Second A* to a polygon we know is reachable (one extra query, only on PartialPath).
+				dtPolyRef BetterPolys[NavMaxPathPolys];
+				int32 NumBetter = 0;
+				const dtStatus BetterStatus = Query.findPath(StartRef, BestRef, StartPos, PathEnd, &Filter,
+				                                             BetterPolys, &NumBetter, NavMaxPathPolys);
+				if (dtStatusSucceed(BetterStatus) && NumBetter > 0 && BetterPolys[NumBetter - 1] == BestRef)
+				{
+					std::memcpy(Polys, BetterPolys, sizeof(dtPolyRef) * NumBetter);
+					NumPolys = NumBetter;
+				}
+				else if (dtStatusFailed(Query.closestPointOnPoly(Polys[NumPolys - 1], EndPos, PathEnd, nullptr)))
+				{
+					return ENavPathResult::NoPath; // keep Detour's own partial corridor
+				}
+			}
+		}
+	}
+
+	// 4) Funnel (string pulling): corridor -> corner points. Includes the start and end points.
+	float Straight[NavMaxStraightPathPoints * 3];
+	int32 NumStraight = 0;
+	const dtStatus StraightStatus = Query.findStraightPath(StartPos, PathEnd, Polys, NumPolys, Straight,
+	                                                       nullptr, nullptr, &NumStraight, NavMaxStraightPathPoints);
+	if (dtStatusFailed(StraightStatus) || NumStraight == 0)
+	{
+		return ENavPathResult::NoPath;
+	}
+	// Too many corners: the list stops at a corner before the end, so the agent cannot get all the way.
+	const bool bTruncated = dtStatusDetail(StraightStatus, DT_BUFFER_TOO_SMALL);
+	bPartial |= bTruncated;
+
+	// findStraightPath re-clamps start/end with closestPointOnPolyBoundary, which takes the height from the
+	// flat polygon edge, not the detail surface. A point on the edge of a polygon spanning a ramp and its
+	// platform came back 60 cm under the surface. Put back StartPos/PathEnd (detail height, same XY up to
+	// float error). Corners in between are polygon vertices, which already lie on the detail surface.
+	dtVcopy(&Straight[0], StartPos);
+	if (!bTruncated)
+	{
+		dtVcopy(&Straight[(NumStraight - 1) * 3], PathEnd);
+	}
+
+	OutWaypoints.Reserve(NumStraight);
+	for (int32 i = 0; i < NumStraight; ++i)
+	{
+		OutWaypoints.Add(NavGeometry::FromRecast(&Straight[i * 3]));
+	}
+	return bPartial ? ENavPathResult::PartialPath : ENavPathResult::Success;
 }
 
 bool FNavigationSystem::ProjectPointToNavigation(const FVector& Point, FVector& OutProjected, int32 AgentIndex) const
@@ -273,31 +434,11 @@ bool FNavigationSystem::ProjectPointToNavigation(const FVector& Point, FVector& 
 		return false;
 	}
 
-	float Center[3];
-	float Extent[3];
-	NavGeometry::ToRecast(Point, Center);
-	// Extent is a half size per axis, not a position, but the axes swap the same way:
-	// engine (50, 50, 250) = 2.5 m up/down -> Recast (50, 250, 50) with Y as the vertical axis.
-	NavGeometry::ToRecast(Data->Config.QueryExtent, Extent);
-
 	dtPolyRef Ref = 0;
 	float Nearest[3];
-	// Detour validates Center/Extent (non-finite -> DT_INVALID_PARAM) and leaves Ref at 0 if nothing is found.
-	const dtStatus Status = Data->NavQuery->findNearestPoly(Center, Extent, &GetDefaultQueryFilter(), &Ref, Nearest);
-	if (dtStatusFailed(Status) || Ref == 0)
+	if (!FindNearestPolyInExtent(*Data->NavQuery, Data->Config, Point, Ref, Nearest))
 	{
 		return false;
-	}
-
-	// findNearestPoly picks candidates whose polygon *bounds* overlap the box, so the closest point of
-	// an L-shaped or slanted polygon can still lie outside it. Keep the header's promise exactly:
-	// the projected point is within QueryExtent of the input on every axis.
-	for (int32 Axis = 0; Axis < 3; ++Axis)
-	{
-		if (std::fabs(Nearest[Axis] - Center[Axis]) > Extent[Axis])
-		{
-			return false;
-		}
 	}
 
 	// The NavMesh surface itself (detail mesh height), so it matches FindPath waypoints.

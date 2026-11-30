@@ -9,15 +9,37 @@ namespace NavDebugDraw
 {
 	bool bShow = false;
 	int32 AgentIndex = 0;
+	TArray<FVector> PathWaypoints;
+	bool bPathPartial = false;
 
 	namespace
 	{
 		// Dropped line count of the previous frame: warn only when dropping starts, not every frame.
 		int32 LastDropped = 0;
+
+		void DrawPath(FLineBatcher* Lines)
+		{
+			const FVector4 PathColor = bPathPartial ? FVector4(1.0f, 0.45f, 0.0f, 1.0f) : FVector4(1.0f, 0.9f, 0.0f, 1.0f);
+			// Lifted 5 cm so the line is not hidden in the NavMesh wireframe it lies on.
+			const FVector Lift(0.0f, 0.0f, 5.0f);
+			for (int32 i = 0; i + 1 < PathWaypoints.Num(); ++i)
+			{
+				Lines->AddLine(PathWaypoints[i] + Lift, PathWaypoints[i + 1] + Lift, PathColor);
+			}
+			// Small vertical tick at every waypoint so corners are visible
+			for (int32 i = 0; i < PathWaypoints.Num(); ++i)
+			{
+				Lines->AddLine(PathWaypoints[i], PathWaypoints[i] + FVector(0.0f, 0.0f, 50.0f), PathColor);
+			}
+		}
 	}
 
 	void Draw(const UWorld* World, FLineBatcher* Lines, const FVector& ViewLocation)
 	{
+		if (Lines && PathWaypoints.Num() > 0)
+		{
+			DrawPath(Lines);
+		}
 		if (!bShow || !World || !Lines)
 		{
 			return;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/Array.h"
 #include "Core/Types.h"
 #include "Math/Vector.h"
 
@@ -19,6 +20,11 @@ namespace NavDebugDraw
 	constexpr int32 MaxLines = 24000;
 	// When the whole NavMesh does not fit: detail triangles only within this distance of the camera.
 	constexpr float NearTriangleRadius = 5000.0f; // cm
+
+	// Last "NAV PATH" result (Step 6), drawn as a polyline whether or not NAV SHOW is on:
+	// yellow for Success, orange for PartialPath. Empty = nothing drawn (NAV PATH CLEAR).
+	extern TArray<FVector> PathWaypoints;
+	extern bool bPathPartial;
 
 	// Boundary edges (bright) first, then detail triangle edges (dim): all of them if they fit in
 	// MaxLines, otherwise the triangles nearest ViewLocation. Logs one warning when lines are dropped.
