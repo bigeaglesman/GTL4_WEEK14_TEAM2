@@ -82,8 +82,8 @@ enum class ENavPathResult : uint8
 struct FNavDebugMesh
 {
 	TArray<FVector> Vertices;
-	TArray<uint32> TriangleIndices; // Draw as TriangleList
-	TArray<uint32> EdgeIndices;     // Draw as LineList (2 indices per boundary edge)
+	TArray<uint32> TriangleIndices;
+	TArray<uint32> EdgeIndices;
 };
 
 // Per-agent NavMesh (Unreal: one ARecastNavMesh actor per supported agent)
@@ -133,7 +133,10 @@ public:
 	    int32 AgentIndex = 0) const;
 
 	// D -> C: Snap C's terrain pick result onto the NavMesh before handing the goal to B.
-	// Returns false if no polygon is within the agent's QueryExtent.
+	// Returns false if no polygon is within the agent's QueryExtent (OutProjected is then left unchanged).
+	// On true, OutProjected is the closest point on the NavMesh surface and lies within QueryExtent of
+	// Point on every axis. That surface floats ~1 CellHeight (10 cm) above flat ground, like the
+	// FindPath waypoints; use a physics trace if the exact ground height is needed.
 	bool ProjectPointToNavigation(const FVector& Point, FVector& OutProjected, int32 AgentIndex = 0) const;
 
 	// D -> B: Extract polygon triangles & edges for debug overlay rendering

@@ -917,8 +917,31 @@ void FOutputLogPanel::RegisterCommands()
 	// Navigation: build the NavMesh from the landscape in the PIE world (if running) or the editor world.
 	// Temporary trigger until level load builds it (Step 9). Result goes to the log.
 	// NAV SHOW [0|1] [AgentIndex]: wireframe of GetNavMeshDebugData in the level viewport (Step 4).
-	Add("NAV", "NAV BUILD | NAV SHOW [0|1] [AgentIndex]", [](const TArray<FString>& Args, const FString&)
+	// NAV PROJECT X Y Z [AgentIndex]: ProjectPointToNavigation on the current world's NavMesh (Step 5).
+	Add("NAV", "NAV BUILD | NAV SHOW [0|1] [AgentIndex] | NAV PROJECT X Y Z [AgentIndex]", [](const TArray<FString>& Args, const FString&)
 	    {
+			if (Args.Num() >= 2 && EqualsIgnoreCase(Args[1], "PROJECT"))
+			{
+				if (Args.Num() != 5 && Args.Num() != 6) return false;
+				float X = 0.0f, Y = 0.0f, Z = 0.0f;
+				int32 Agent = 0;
+				if (!ParseNumber(Args[2], X) || !ParseNumber(Args[3], Y) || !ParseNumber(Args[4], Z)) return false;
+				if (Args.Num() == 6 && (!ParseNumber(Args[5], Agent) || Agent < 0)) return false;
+				FWorldContext* PIE = GEngine ? GEngine->GetWorldContextFromType(EWorldType::PIE) : nullptr;
+				UWorld* W = (PIE && PIE->World()) ? PIE->World() : (GEngine ? GEngine->GetEditorWorld() : nullptr);
+				FNavigationSystem* Nav = W ? W->GetNavigationSystem() : nullptr;
+				FVector Out;
+				if (Nav && Nav->ProjectPointToNavigation(FVector(X, Y, Z), Out, Agent))
+				{
+					FLog::Log(ELogVerbosity::Info, "NAV PROJECT ({}, {}, {}) -> ({:.1f}, {:.1f}, {:.1f})", X, Y, Z, Out.X, Out.Y, Out.Z);
+				}
+				else
+				{
+					FLog::Log(ELogVerbosity::Info, "NAV PROJECT ({}, {}, {}) -> false ({})", X, Y, Z,
+					          Nav && Nav->IsBuilt() ? "no NavMesh within QueryExtent" : "NavMesh not built");
+				}
+				return true;
+			}
 			if (Args.Num() >= 2 && EqualsIgnoreCase(Args[1], "SHOW"))
 			{
 				if (Args.Num() > 4) return false;
