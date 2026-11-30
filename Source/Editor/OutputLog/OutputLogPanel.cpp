@@ -999,16 +999,31 @@ void FOutputLogPanel::RegisterCommands()
 
 			FNavSourceMesh Terrain;
 			const int32 NumComponents = NavWorldSource::CollectLandscape(*World, Terrain);
-			FLog::Log(ELogVerbosity::Info, "NAV BUILD: {} landscape components, {} vertices ({} world)",
-			          NumComponents, Terrain.Vertices.Num(), World->IsGameWorld() ? "PIE" : "Editor");
-			const bool bOk = NavSys->BuildNavigation(Terrain, TArray<FNavStaticMeshInstance>(), FNavAgentConfig());
+			TArray<FNavStaticMeshInstance> StaticMeshes;
+			const int32 NumMeshes = NavWorldSource::CollectStaticMeshes(*World, StaticMeshes);
+			FLog::Log(ELogVerbosity::Info, "NAV BUILD: {} landscape components, {} vertices, {} static meshes ({} world)",
+			          NumComponents, Terrain.Vertices.Num(), NumMeshes, World->IsGameWorld() ? "PIE" : "Editor");
+
+			// Two body types, registered small -> large (FindBestAgentIndex falls back to the last one).
+			TArray<FNavAgentConfig> Agents;
+			FNavAgentConfig Human;
+			Human.Name = "Human"; // r=34, h=144 (defaults)
+			Agents.Add(Human);
+			FNavAgentConfig Giant;
+			Giant.Name = "Giant";
+			Giant.AgentRadius = 80.0f;
+			Giant.AgentHeight = 300.0f;
+			Agents.Add(Giant);
+
+			const bool bOk = NavSys->BuildNavigation(Terrain, StaticMeshes, Agents);
 			FLog::Log(bOk ? ELogVerbosity::Info : ELogVerbosity::Error, "NAV BUILD: {}", bOk ? "done" : "failed");
-			if (bOk)
+			for (int32 i = 0; bOk && i < Agents.Num(); ++i)
 			{
 				FNavDebugMesh Debug;
-				NavSys->GetNavMeshDebugData(Debug);
-				FLog::Log(ELogVerbosity::Info, "NAV BUILD: {} surface triangles, {} boundary edges (NAV SHOW 1 to view)",
-				          Debug.TriangleIndices.Num() / 3, Debug.EdgeIndices.Num() / 2);
+				NavSys->GetNavMeshDebugData(Debug, i);
+				FLog::Log(ELogVerbosity::Info, "NAV BUILD: agent {} '{}' (r={:.0f}, h={:.0f}): {} surface triangles, {} boundary edges (NAV SHOW 1 {} to view)",
+				          i, Agents[i].Name.ToString(), Agents[i].AgentRadius, Agents[i].AgentHeight,
+				          Debug.TriangleIndices.Num() / 3, Debug.EdgeIndices.Num() / 2, i);
 			}
 			return true; });
 

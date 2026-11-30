@@ -9,10 +9,20 @@
 //
 // Recast space: Y-up, centimeters (no unit scaling; rcConfig cs/ch are given in cm too).
 // Triangles keep an upward (+Y) normal for walkable floors: see NavGeometry::Gather.
+// Triangles [FirstTriangle, FirstTriangle + NumTriangles) of one static mesh instance.
+// Static meshes are treated as closed solids (see NavMeshBuilder: spans inside them are removed);
+// the terrain is an open surface and gets no range.
+struct FNavSolidRange
+{
+	int32 FirstTriangle = 0;
+	int32 NumTriangles = 0;
+};
+
 struct FNavRecastGeometry
 {
 	TArray<float> Vertices; // x, y, z per vertex
 	TArray<int32> Indices;  // 3 per triangle (int: Recast's rcRasterizeTriangles takes const int*)
+	TArray<FNavSolidRange> Solids; // One per static mesh instance that added triangles
 	float BoundsMin[3] = {0.0f, 0.0f, 0.0f};
 	float BoundsMax[3] = {0.0f, 0.0f, 0.0f};
 

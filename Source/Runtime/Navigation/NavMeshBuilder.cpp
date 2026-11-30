@@ -8,9 +8,12 @@
 #include "DetourNavMeshBuilder.h"
 #include "DetourNavMeshQuery.h"
 
+#include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 #include <string_view>
+#include <vector>
 
 void FRecastPolyMeshDeleter::operator()(rcPolyMesh* Mesh) const
 {
@@ -98,6 +101,137 @@ namespace
 	{
 		void operator()(rcContourSet* Cset) const { rcFreeContourSet(Cset); }
 	};
+
+	// Recast only voxelizes surfaces: the inside of a closed mesh is empty space. A box or a building
+	// placed on the ground leaves the ground under it walkable whenever its inner height is above
+	// walkableHeight -> a hidden NavMesh island inside the mesh (projection can snap into it).
+	//
+	// Rule for a closed mesh with outward faces: a point is inside it iff the first surface of
+	// that mesh straight above the point faces up (the ray leaves through the top). Under a bridge
+	// or an overhang the first surface above faces down, so those floors are kept.
+	//
+	// Per solid: collect, per cell column in its footprint, the heights where its non-vertical
+	// triangles cross the column center (with their facing). Then every walkable span in that
+	// column whose nearest crossing above the floor faces up becomes RC_NULL_AREA.
+	// Runs before erosion, so the agent radius is also kept away from the removed spans.
+	int32 MarkSpansInsideSolids(const FNavRecastGeometry& Geometry, rcCompactHeightfield& Chf)
+	{
+		struct FCrossing
+		{
+			float Y;    // Height of the surface at the column center (Recast space)
+			bool bUp;   // Facing up (outward normal +Y)
+		};
+
+		const float* V = Geometry.Vertices.GetData();
+		const int32* I = Geometry.Indices.GetData();
+		const float Cs = Chf.cs;
+		int32 NumMarked = 0;
+
+		for (const FNavSolidRange& Solid : Geometry.Solids)
+		{
+			// Footprint of the solid in cells (bounds of its vertices, clamped to the grid)
+			float MinX = FLT_MAX, MinZ = FLT_MAX, MaxX = -FLT_MAX, MaxZ = -FLT_MAX;
+			for (int32 t = Solid.FirstTriangle; t < Solid.FirstTriangle + Solid.NumTriangles; ++t)
+			{
+				for (int32 k = 0; k < 3; ++k)
+				{
+					const float* P = &V[I[t * 3 + k] * 3];
+					MinX = std::min(MinX, P[0]); MaxX = std::max(MaxX, P[0]);
+					MinZ = std::min(MinZ, P[2]); MaxZ = std::max(MaxZ, P[2]);
+				}
+			}
+			const int32 X0 = std::max(0, static_cast<int32>(std::floor((MinX - Chf.bmin[0]) / Cs)));
+			const int32 Z0 = std::max(0, static_cast<int32>(std::floor((MinZ - Chf.bmin[2]) / Cs)));
+			const int32 X1 = std::min(Chf.width - 1, static_cast<int32>(std::floor((MaxX - Chf.bmin[0]) / Cs)));
+			const int32 Z1 = std::min(Chf.height - 1, static_cast<int32>(std::floor((MaxZ - Chf.bmin[2]) / Cs)));
+			if (X0 > X1 || Z0 > Z1)
+			{
+				continue;
+			}
+			const int32 W = X1 - X0 + 1;
+			std::vector<std::vector<FCrossing>> Columns(static_cast<size_t>(W) * (Z1 - Z0 + 1));
+
+			// Rasterize each triangle at the column centers it covers (XZ point in triangle)
+			for (int32 t = Solid.FirstTriangle; t < Solid.FirstTriangle + Solid.NumTriangles; ++t)
+			{
+				const float* A = &V[I[t * 3 + 0] * 3];
+				const float* B = &V[I[t * 3 + 1] * 3];
+				const float* C = &V[I[t * 3 + 2] * 3];
+				const float E0x = B[0] - A[0], E0z = B[2] - A[2];
+				const float E1x = C[0] - A[0], E1z = C[2] - A[2];
+				// Y of cross(E0, E1): the same normal rcMarkWalkableTriangles uses (+Y = facing up)
+				const float Ny = E0z * E1x - E0x * E1z;
+				if (std::fabs(Ny) < 1e-6f)
+				{
+					continue; // Vertical: never crosses a vertical column at a single height
+				}
+
+				const float TMinX = std::min({A[0], B[0], C[0]}), TMaxX = std::max({A[0], B[0], C[0]});
+				const float TMinZ = std::min({A[2], B[2], C[2]}), TMaxZ = std::max({A[2], B[2], C[2]});
+				const int32 CX0 = std::max(X0, static_cast<int32>(std::ceil((TMinX - Chf.bmin[0]) / Cs - 0.5f)));
+				const int32 CX1 = std::min(X1, static_cast<int32>(std::floor((TMaxX - Chf.bmin[0]) / Cs - 0.5f)));
+				const int32 CZ0 = std::max(Z0, static_cast<int32>(std::ceil((TMinZ - Chf.bmin[2]) / Cs - 0.5f)));
+				const int32 CZ1 = std::min(Z1, static_cast<int32>(std::floor((TMaxZ - Chf.bmin[2]) / Cs - 0.5f)));
+
+				// Barycentric weights of (Px, Pz) in the XZ projection; Det = -Ny
+				const float Det = E0x * E1z - E1x * E0z;
+				for (int32 z = CZ0; z <= CZ1; ++z)
+				{
+					for (int32 x = CX0; x <= CX1; ++x)
+					{
+						const float Px = Chf.bmin[0] + (x + 0.5f) * Cs - A[0];
+						const float Pz = Chf.bmin[2] + (z + 0.5f) * Cs - A[2];
+						const float U = (Px * E1z - E1x * Pz) / Det; // weight of B
+						const float W2 = (E0x * Pz - Px * E0z) / Det; // weight of C
+						if (U < -1e-5f || W2 < -1e-5f || U + W2 > 1.0f + 1e-5f)
+						{
+							continue;
+						}
+						const float Y = A[1] + U * (B[1] - A[1]) + W2 * (C[1] - A[1]);
+						Columns[static_cast<size_t>(z - Z0) * W + (x - X0)].push_back({Y, Ny > 0.0f});
+					}
+				}
+			}
+
+			// Walkable spans in the footprint: nearest crossing above the floor decides inside/outside
+			for (int32 z = Z0; z <= Z1; ++z)
+			{
+				for (int32 x = X0; x <= X1; ++x)
+				{
+					const std::vector<FCrossing>& Crossings = Columns[static_cast<size_t>(z - Z0) * W + (x - X0)];
+					if (Crossings.empty())
+					{
+						continue;
+					}
+					const rcCompactCell& Cell = Chf.cells[x + z * Chf.width];
+					for (unsigned int s = Cell.index; s < Cell.index + Cell.count; ++s)
+					{
+						if (Chf.areas[s] == RC_NULL_AREA)
+						{
+							continue;
+						}
+						// Floor = top of the solid span (Recast rounds it up a cell above the surface,
+						// so the solid's own bottom face resting on this floor is below it).
+						const float Floor = Chf.bmin[1] + Chf.spans[s].y * Chf.ch;
+						const FCrossing* Nearest = nullptr;
+						for (const FCrossing& Crossing : Crossings)
+						{
+							if (Crossing.Y > Floor && (!Nearest || Crossing.Y < Nearest->Y))
+							{
+								Nearest = &Crossing;
+							}
+						}
+						if (Nearest && Nearest->bUp)
+						{
+							Chf.areas[s] = RC_NULL_AREA;
+							++NumMarked;
+						}
+					}
+				}
+			}
+		}
+		return NumMarked;
+	}
 }
 
 void NavMeshBuilder::MakeConfig(const FNavAgentConfig& Agent, const FNavRecastGeometry& Geometry, rcConfig& OutConfig)
@@ -205,6 +339,12 @@ bool NavMeshBuilder::Build(const FNavRecastGeometry& Geometry, const FNavAgentCo
 		return Fail("rcBuildCompactHeightfield");
 	}
 	Solid.reset(); // The solid heightfield is the largest object; free it before the next stages.
+
+	// Floors hidden inside closed static meshes (Recast does not fill closed volumes).
+	if (const int32 NumInside = MarkSpansInsideSolids(Geometry, *Compact); NumInside > 0)
+	{
+		KRS_LOG(Info, "[Navigation] Recast build '{}': {} spans inside static meshes removed.", AgentName, NumInside);
+	}
 
 	// Shrink the walkable area by the agent radius, so the NavMesh is where the agent's center can go.
 	if (!rcErodeWalkableArea(&Context, Config.walkableRadius, *Compact))

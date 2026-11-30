@@ -9,6 +9,7 @@ void FNavRecastGeometry::Reset()
 {
 	Vertices.Empty();
 	Indices.Empty();
+	Solids.Empty();
 	for (int32 i = 0; i < 3; ++i)
 	{
 		BoundsMin[i] = 0.0f;
@@ -105,6 +106,7 @@ bool NavGeometry::Gather(
 			continue;
 		}
 
+		const int32 FirstTriangle = OutGeometry.GetNumTriangles();
 		AppendMesh(
 		    Instance.WorldTransform,
 		    Mesh->Vertices.Num(),
@@ -114,6 +116,16 @@ bool NavGeometry::Gather(
 		    OutGeometry,
 		    Stats);
 		++NumMeshesUsed;
+
+		// Remember which triangles belong to this instance, to find spans inside it later.
+		const int32 NumAdded = OutGeometry.GetNumTriangles() - FirstTriangle;
+		if (NumAdded > 0)
+		{
+			FNavSolidRange Range;
+			Range.FirstTriangle = FirstTriangle;
+			Range.NumTriangles = NumAdded;
+			OutGeometry.Solids.Add(Range);
+		}
 	}
 
 	if (Stats.SkippedTriangles > 0)
