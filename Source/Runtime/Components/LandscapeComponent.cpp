@@ -167,6 +167,47 @@ FVector ULandscapeComponent::GetLocalPosition(int32 LocalX, int32 LocalY) const
 	return FVector(static_cast<float>(LocalX), static_cast<float>(LocalY), ToLocalHeight(Heights[LocalY * Verts + LocalX]));
 }
 
+void ULandscapeComponent::GetLOD0Mesh(TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const
+{
+	OutVertices.Empty();
+	OutIndices.Empty();
+	if (Heights.IsEmpty())
+		return;
+
+	const int32 Q = ComponentSizeQuads;
+	const int32 Verts = Q + 1;
+
+	OutVertices.Reserve(static_cast<uint32>(Verts * Verts));
+	for (int32 ly = 0; ly < Verts; ++ly)
+	{
+		for (int32 lx = 0; lx < Verts; ++lx)
+		{
+			OutVertices.Add(GetLocalPosition(lx, ly));
+		}
+	}
+
+	// Same triangle split and winding as BuildRenderData
+	OutIndices.Reserve(static_cast<uint32>(Q * Q * 6));
+	for (int32 y = 0; y < Q; ++y)
+	{
+		for (int32 x = 0; x < Q; ++x)
+		{
+			const uint32 V00 = static_cast<uint32>(y * Verts + x);
+			const uint32 V10 = V00 + 1;
+			const uint32 V01 = V00 + static_cast<uint32>(Verts);
+			const uint32 V11 = V01 + 1;
+
+			OutIndices.Add(V00);
+			OutIndices.Add(V10);
+			OutIndices.Add(V11);
+
+			OutIndices.Add(V00);
+			OutIndices.Add(V11);
+			OutIndices.Add(V01);
+		}
+	}
+}
+
 bool ULandscapeComponent::LineTraceComponentLocal(const FRay& LocalRay, float& OutT)
 {
 	if (Heights.IsEmpty())

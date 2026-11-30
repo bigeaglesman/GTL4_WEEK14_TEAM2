@@ -1,6 +1,7 @@
 #include "EnginePCH.h"
 #include "NavigationSystem.h"
 #include "Navigation/NavGeometry.h"
+#include "Navigation/NavMeshBuilder.h"
 
 #include "Math/EngineMath.h"
 
@@ -30,7 +31,8 @@ bool FNavigationSystem::BuildNavigation(
 
 	// Gather once: world transform + Recast coords + winding flip. Shared by every agent below.
 	FNavRecastGeometry Geometry;
-	if (!NavGeometry::Gather(TerrainLOD0, StaticMeshes, Geometry))
+	const bool bHasGeometry = NavGeometry::Gather(TerrainLOD0, StaticMeshes, Geometry);
+	if (!bHasGeometry)
 	{
 		// TODO(Step 3): return false here once the stub data below is replaced by real Detour data.
 		// Kept for now so B/C callers that pass empty input still get the stub path/overlay.
@@ -41,7 +43,20 @@ bool FNavigationSystem::BuildNavigation(
 	{
 		FNavMeshData Data;
 		Data.Config = Agents[i];
-		// TODO: rcHeightfield -> ... -> dtNavMesh / dtNavMeshQuery with Data.Config
+
+		if (bHasGeometry)
+		{
+			// Step 2: Recast poly mesh for this agent (the geometry above is shared, read only).
+			FNavRecastBuildResult Recast;
+			if (!NavMeshBuilder::Build(Geometry, Agents[i], Recast))
+			{
+				Unload();
+				return false;
+			}
+			// TODO(Step 3): Recast.PolyMesh / DetailMesh -> dtCreateNavMeshData -> Data.NavMesh / Data.NavQuery.
+			// Until then the poly mesh is freed here and queries keep using the stub data.
+		}
+
 		NavMeshes.Add(Data);
 	}
 

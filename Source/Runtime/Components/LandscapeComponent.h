@@ -37,6 +37,10 @@ public:
 	int32 GetComponentSizeQuads() const { return ComponentSizeQuads; }
 	const TArray<uint16>& GetHeights() const { return Heights; }
 
+	// A -> D (Navigation): LOD 0 triangles in component local space. Same positions and winding
+	// as rendering/picking (Cross(B - A, C - A) points +Z). Transform with GetWorldMatrix().
+	void GetLOD0Mesh(TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const;
+
 private:
 	void BuildRenderData(const TArray<uint16>& GlobalHeights, int32 GlobalResolutionX, int32 GlobalResolutionY);
 	FVector GetLocalPosition(int32 LocalX, int32 LocalY) const;
