@@ -14,6 +14,9 @@
 #include "Particles/ParticleTypes.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
+#include "Navigation/NavigationSystem.h"
+#include "Navigation/NavWorldSource.h"
 #include "GameFramework/Actor.h"
 #include <format>
 #include <memory>
@@ -908,6 +911,28 @@ void FOutputLogPanel::RegisterCommands()
 			if (!ParseToggle(Args, USkinnedMeshComponent::bForceSkinUpdate, bOn)) return false;
 			USkinnedMeshComponent::bForceSkinUpdate = bOn;
 			FLog::Log(ELogVerbosity::Info, "r.Skinning.ForceUpdate = {}", bOn ? 1 : 0);
+			return true; });
+
+	// Navigation: build the NavMesh from the landscape in the PIE world (if running) or the editor world.
+	// Temporary trigger until level load builds it (Step 9). Result goes to the log.
+	Add("NAV", "NAV BUILD", [](const TArray<FString>& Args, const FString&)
+	    {
+			if (Args.Num() != 2 || !EqualsIgnoreCase(Args[1], "BUILD")) return false;
+			FWorldContext* PIEContext = GEngine ? GEngine->GetWorldContextFromType(EWorldType::PIE) : nullptr;
+			UWorld* World = (PIEContext && PIEContext->World()) ? PIEContext->World() : (GEngine ? GEngine->GetEditorWorld() : nullptr);
+			FNavigationSystem* NavSys = World ? World->GetNavigationSystem() : nullptr;
+			if (!NavSys)
+			{
+				FLog::Log(ELogVerbosity::Warning, "NAV BUILD: no world");
+				return true;
+			}
+
+			FNavSourceMesh Terrain;
+			const int32 NumComponents = NavWorldSource::CollectLandscape(*World, Terrain);
+			FLog::Log(ELogVerbosity::Info, "NAV BUILD: {} landscape components, {} vertices ({} world)",
+			          NumComponents, Terrain.Vertices.Num(), World->IsGameWorld() ? "PIE" : "Editor");
+			const bool bOk = NavSys->BuildNavigation(Terrain, TArray<FNavStaticMeshInstance>(), FNavAgentConfig());
+			FLog::Log(bOk ? ELogVerbosity::Info : ELogVerbosity::Error, "NAV BUILD: {}", bOk ? "done" : "failed");
 			return true; });
 
 	Add("p.LogBursts", "p.LogBursts [0|1]", [](const TArray<FString>& Args, const FString&)
