@@ -3,6 +3,10 @@
 #include "Navigation/NavGeometry.h"
 
 #include "Recast.h"
+#include "DetourAlloc.h"
+#include "DetourNavMesh.h"
+#include "DetourNavMeshBuilder.h"
+#include "DetourNavMeshQuery.h"
 
 #include <cmath>
 #include <cstring>
@@ -34,6 +38,7 @@ namespace
 	constexpr float DetailSampleDistCells = 6.0f;  // Detail mesh height sample spacing (cells)
 	constexpr float DetailSampleMaxErrorCells = 1.0f; // Allowed height error of the detail mesh (cells of ch)
 	constexpr int32 MaxVertsPerPoly = 6;           // Detour limit (DT_VERTS_PER_POLYGON)
+	static_assert(MaxVertsPerPoly <= DT_VERTS_PER_POLYGON, "Detour cannot store polygons with more vertices");
 
 	// Routes Recast warnings/errors to the engine log. Progress messages are dropped.
 	class FNavRecastContext : public rcContext
@@ -226,5 +231,125 @@ bool NavMeshBuilder::Build(const FNavRecastGeometry& Geometry, const FNavAgentCo
 	KRS_LOG(Info, "[Navigation] Recast build '{}': grid {}x{}, {} polygons, {} poly verts, {} detail tris.",
 	        AgentName, Config.width, Config.height, OutResult.PolyMesh->npolys, OutResult.PolyMesh->nverts,
 	        OutResult.DetailMesh->ntris);
+	return true;
+}
+
+bool NavMeshBuilder::CreateDetourNavMesh(FNavRecastBuildResult& Recast, dtNavMesh*& OutNavMesh, dtNavMeshQuery*& OutQuery)
+{
+	OutNavMesh = nullptr;
+	OutQuery = nullptr;
+
+	const FString AgentName = Recast.Agent.Name.ToString();
+	auto Fail = [&AgentName](const char* Stage, dtStatus Status = 0)
+	{
+		KRS_LOG(Error, "[Navigation] Detour NavMesh creation failed at '{}' (agent '{}', status 0x{:08x}).", Stage, AgentName, Status);
+		return false;
+	};
+
+	if (!Recast.PolyMesh || !Recast.DetailMesh || Recast.PolyMesh->npolys == 0)
+	{
+		return Fail("input (no Recast poly mesh)");
+	}
+	rcPolyMesh& Poly = *Recast.PolyMesh;
+	const rcPolyMeshDetail& Detail = *Recast.DetailMesh;
+
+	// Detour stores vertex indices as unsigned short (0xffff = "no vertex").
+	if (Poly.nverts >= 0xffff)
+	{
+		return Fail("vertex limit (65535 per tile; terrain needs a tiled build)");
+	}
+
+	// Area -> flags. Every Recast polygon is RC_WALKABLE_AREA today; anything else gets no flag
+	// and is excluded by the query filter.
+	for (int i = 0; i < Poly.npolys; ++i)
+	{
+		Poly.flags[i] = (Poly.areas[i] == RC_WALKABLE_AREA) ? NavPolyFlags::Walk : 0;
+	}
+
+	dtNavMeshCreateParams Params;
+	std::memset(&Params, 0, sizeof(Params));
+
+	// Polygons (cell coordinates) + adjacency
+	Params.verts = Poly.verts;
+	Params.vertCount = Poly.nverts;
+	Params.polys = Poly.polys;
+	Params.polyAreas = Poly.areas;
+	Params.polyFlags = Poly.flags;
+	Params.polyCount = Poly.npolys;
+	Params.nvp = Poly.nvp;
+
+	// Height detail (world units)
+	Params.detailMeshes = Detail.meshes;
+	Params.detailVerts = Detail.verts;
+	Params.detailVertsCount = Detail.nverts;
+	Params.detailTris = Detail.tris;
+	Params.detailTriCount = Detail.ntris;
+
+	// No off-mesh connections (jump links, ladders): offMeshCon* stay null / 0.
+
+	// Agent in world units (cm). Stored in the tile header (walkableClimb is used when linking
+	// neighboring tiles). The A* path search itself does not read them: the poly mesh already
+	// encodes what this agent can walk.
+	Params.walkableHeight = Recast.Agent.AgentHeight;
+	Params.walkableRadius = Recast.Agent.AgentRadius;
+	Params.walkableClimb = Recast.Agent.StepHeight;
+
+	// Single tile at (0, 0) covering the whole poly mesh
+	Params.tileX = 0;
+	Params.tileY = 0;
+	Params.tileLayer = 0;
+	rcVcopy(Params.bmin, Poly.bmin);
+	rcVcopy(Params.bmax, Poly.bmax);
+	Params.cs = Poly.cs;
+	Params.ch = Poly.ch;
+
+	// BV tree: AABB tree over the tile's polygons, so findNearestPoly / queryPolygons do not scan
+	// every polygon. Needed for one big tile.
+	Params.buildBvTree = true;
+
+	unsigned char* TileData = nullptr;
+	int TileDataSize = 0;
+	if (!dtCreateNavMeshData(&Params, &TileData, &TileDataSize))
+	{
+		return Fail("dtCreateNavMeshData");
+	}
+
+	dtNavMesh* NavMesh = dtAllocNavMesh();
+	if (!NavMesh)
+	{
+		dtFree(TileData);
+		return Fail("dtAllocNavMesh");
+	}
+
+	// DT_TILE_FREE_DATA: the NavMesh frees TileData when the tile is removed (dtFreeNavMesh).
+	// It takes ownership only if init succeeds, so free it ourselves on failure.
+	dtStatus Status = NavMesh->init(TileData, TileDataSize, DT_TILE_FREE_DATA);
+	if (dtStatusFailed(Status))
+	{
+		dtFree(TileData);
+		dtFreeNavMesh(NavMesh);
+		return Fail("dtNavMesh::init", Status);
+	}
+
+	dtNavMeshQuery* Query = dtAllocNavMeshQuery();
+	if (!Query)
+	{
+		dtFreeNavMesh(NavMesh);
+		return Fail("dtAllocNavMeshQuery");
+	}
+
+	Status = Query->init(NavMesh, NavMaxQueryNodes);
+	if (dtStatusFailed(Status))
+	{
+		dtFreeNavMeshQuery(Query);
+		dtFreeNavMesh(NavMesh);
+		return Fail("dtNavMeshQuery::init", Status);
+	}
+
+	KRS_LOG(Info, "[Navigation] Detour NavMesh '{}': {} polygons, {} KB tile data.",
+	        AgentName, Poly.npolys, (TileDataSize + 1023) / 1024);
+
+	OutNavMesh = NavMesh;
+	OutQuery = Query;
 	return true;
 }
