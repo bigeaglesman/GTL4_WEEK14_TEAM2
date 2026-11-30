@@ -61,6 +61,7 @@ void ULandscapeComponent::InitHeights(int32 InSectionBaseX, int32 InSectionBaseY
 {
 	SectionBaseX = InSectionBaseX;
 	SectionBaseY = InSectionBaseY;
+	//한 컴포넌트의 한 변에 쿼드가 몇개인지
 	ComponentSizeQuads = InComponentSizeQuads;
 
 	// 자기 영역 (Q+1)^2 개를 복사한다. 이웃 조각과 경계 정점을 공유한다.
