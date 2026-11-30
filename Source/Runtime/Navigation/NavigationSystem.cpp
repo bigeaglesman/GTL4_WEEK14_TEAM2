@@ -5,10 +5,8 @@
 
 #include "Math/EngineMath.h"
 
-#include "Recast.h"
-#include "DetourNavMesh.h"
-#include "DetourNavMeshBuilder.h"
-#include "DetourNavMeshQuery.h"
+#include "DetourNavMesh.h"      // dtFreeNavMesh (Unload)
+#include "DetourNavMeshQuery.h" // dtFreeNavMeshQuery (Unload); queries in Step 5/6
 
 #include <cfloat>
 
@@ -31,12 +29,10 @@ bool FNavigationSystem::BuildNavigation(
 
 	// Gather once: world transform + Recast coords + winding flip. Shared by every agent below.
 	FNavRecastGeometry Geometry;
-	const bool bHasGeometry = NavGeometry::Gather(TerrainLOD0, StaticMeshes, Geometry);
-	if (!bHasGeometry)
+	if (!NavGeometry::Gather(TerrainLOD0, StaticMeshes, Geometry))
 	{
-		// TODO(Step 3): return false here once the stub data below is replaced by real Detour data.
-		// Kept for now so B/C callers that pass empty input still get the stub path/overlay.
-		KRS_LOG(Warning, "[Navigation] No input triangles. Building stub NavMesh data only.");
+		KRS_LOG(Error, "[Navigation] BuildNavigation: no input triangles (terrain and static meshes are empty).");
+		return false;
 	}
 
 	for (int32 i = 0; i < Agents.Num(); ++i)
@@ -44,20 +40,19 @@ bool FNavigationSystem::BuildNavigation(
 		FNavMeshData Data;
 		Data.Config = Agents[i];
 
-		if (bHasGeometry)
+		// Step 2: Recast poly mesh for this agent (the geometry above is shared, read only).
+		FNavRecastBuildResult Recast;
+		// Step 3: one Detour tile + query object. Data owns them from here (freed in Unload).
+		if (!NavMeshBuilder::Build(Geometry, Agents[i], Recast) ||
+		    !NavMeshBuilder::CreateDetourNavMesh(Recast, Data.NavMesh, Data.NavQuery))
 		{
-			// Step 2: Recast poly mesh for this agent (the geometry above is shared, read only).
-			FNavRecastBuildResult Recast;
-			if (!NavMeshBuilder::Build(Geometry, Agents[i], Recast))
-			{
-				Unload();
-				return false;
-			}
-			// TODO(Step 3): Recast.PolyMesh / DetailMesh -> dtCreateNavMeshData -> Data.NavMesh / Data.NavQuery.
-			// Until then the poly mesh is freed here and queries keep using the stub data.
+			// Drop agents built so far: either every agent has a NavMesh or none does.
+			Unload();
+			return false;
 		}
 
 		NavMeshes.Add(Data);
+		// Recast (poly mesh, detail mesh) is freed here; Detour keeps its own copy of the tile.
 	}
 
 	bIsBuilt = true;
