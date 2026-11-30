@@ -67,7 +67,43 @@ struct FNavAgentProperties
 	float Height = 144.0f;
 };
 
-// D -> B: Return status for FindPath. Handling policy per result is defined by D.
+// D -> B: Return status for FindPath. Handling policy per result is defined by D (Step 7).
+//
+// Rule of thumb: move only if OutWaypoints is not empty (exactly Success and PartialPath).
+//
+//  Result          Movement                           Feedback / retry
+//  --------------  ---------------------------------  ---------------------------------------------------
+//  Success         Follow the waypoints to the end    Arrived when the last waypoint is reached.
+//  PartialPath     Follow them to the last waypoint   Goal marker in a different color ("can only get this
+//                  (closest reachable point)           close"). At the last waypoint, ask FindPath once more
+//                                                      from there to the same goal: if the new last waypoint
+//                                                      is within AgentRadius of the actor, stop (an island:
+//                                                      repeating gives the same point); otherwise keep going
+//                                                      (the 256-polygon/corner limit cut a long path short).
+//  NoPath          Do not move                        "Can't go there" feedback, like InvalidEnd. Should not
+//                                                      happen with a built NavMesh (Detour internal failure).
+//  InvalidEnd      Do not move                        "Can't go there". The goal is off the NavMesh. If C
+//                                                      projects the click first (ProjectPointToNavigation ==
+//                                                      false -> no FindPath call), this does not happen.
+//  InvalidStart    Do not move, keep the goal         The actor is off the NavMesh (falling, knocked away,
+//                                                      spawned off it). Retry FindPath each frame while the
+//                                                      goal is pending: it succeeds once the actor lands within
+//                                                      QueryExtent. Give up after ~2 s with "can't go there".
+//  NotInitialized  Do not move, drop the goal         Warning log once per request, not per frame. Normal
+//                                                      during a level transition (after Unload, before
+//                                                      BuildNavigation); also a stale/invalid AgentIndex.
+//
+// Path following (B) on top of the waypoints:
+//  - Start from waypoint [1]: [0] is the projected Start (up to QueryExtent away), moving to it first can
+//    step backwards. A single waypoint means Start and End are the same point: already arrived.
+//  - Reached = horizontal (XY) distance only. Waypoints sit on the NavMesh surface (~10 cm above flat ground),
+//    not at the capsule center; let C's character movement handle Z.
+//  - Stuck while moving (B detects; suggested: < 10 cm progress toward the current waypoint in 1 s):
+//    FindPath again from the current position to the original goal (not to a PartialPath end) and apply the
+//    table above. After 3 re-paths in a row without reaching a waypoint, stop with "can't go there".
+//    Reaching a waypoint resets the count.
+//  - A new goal cancels the current path. On Unload (level transition) drop every path and call
+//    FindBestAgentIndex again after BuildNavigation: cached waypoints and agent indices belong to the old level.
 enum class ENavPathResult : uint8
 {
 	Success,
@@ -77,6 +113,9 @@ enum class ENavPathResult : uint8
 	InvalidEnd,    // End position is not on/near the NavMesh (outside QueryExtent)
 	NotInitialized // NavMesh has not been built yet, or AgentIndex is invalid
 };
+
+// "Success", "PartialPath", ... for logs and debug UI ("Unknown" for an out-of-range value).
+const char* NavPathResultToString(ENavPathResult Result);
 
 // D -> B: Debug overlay mesh data (semi-transparent green polygons + boundary lines)
 struct FNavDebugMesh
@@ -124,8 +163,13 @@ public:
 	// Returns INDEX_NONE if nothing is built.
 	int32 FindBestAgentIndex(const FNavAgentProperties& Props) const;
 
-	// D -> B: Compute waypoints from Start to End.
-	// On Success/PartialPath, OutWaypoints[0] is the projected Start and the last is the (reached) end.
+	// D -> B: Compute waypoints from Start to End (Detour findPath + findStraightPath).
+	// On Success/PartialPath, OutWaypoints[0] is the projected Start and the last is the (reached) end;
+	// in between are only the corners where the direction changes. Points lie on the NavMesh surface
+	// (~10 cm above flat ground, like ProjectPointToNavigation). A path inside one polygon can be a single point.
+	// Start/End use the same QueryExtent rule as ProjectPointToNavigation (outside -> InvalidStart/InvalidEnd).
+	// PartialPath: End is unreachable (e.g. an island) or the path exceeds 256 polygons/corners; the last
+	// waypoint is then the closest reachable point. Every other result leaves OutWaypoints empty.
 	ENavPathResult FindPath(
 	    const FVector& Start,
 	    const FVector& End,

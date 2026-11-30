@@ -918,8 +918,37 @@ void FOutputLogPanel::RegisterCommands()
 	// Temporary trigger until level load builds it (Step 9). Result goes to the log.
 	// NAV SHOW [0|1] [AgentIndex]: wireframe of GetNavMeshDebugData in the level viewport (Step 4).
 	// NAV PROJECT X Y Z [AgentIndex]: ProjectPointToNavigation on the current world's NavMesh (Step 5).
-	Add("NAV", "NAV BUILD | NAV SHOW [0|1] [AgentIndex] | NAV PROJECT X Y Z [AgentIndex]", [](const TArray<FString>& Args, const FString&)
+	// NAV PATH X0 Y0 Z0 X1 Y1 Z1 [AgentIndex] | NAV PATH CLEAR: FindPath, drawn as a polyline (Step 6).
+	Add("NAV", "NAV BUILD | NAV SHOW [0|1] [AgentIndex] | NAV PROJECT X Y Z [AgentIndex] | NAV PATH X0 Y0 Z0 X1 Y1 Z1 [AgentIndex] | NAV PATH CLEAR",
+	    [](const TArray<FString>& Args, const FString&)
 	    {
+			if (Args.Num() >= 2 && EqualsIgnoreCase(Args[1], "PATH"))
+			{
+				if (Args.Num() == 3 && EqualsIgnoreCase(Args[2], "CLEAR"))
+				{
+					NavDebugDraw::PathWaypoints.Empty();
+					FLog::Log(ELogVerbosity::Info, "NAV PATH cleared");
+					return true;
+				}
+				if (Args.Num() != 8 && Args.Num() != 9) return false;
+				float V[6];
+				for (int32 i = 0; i < 6; ++i)
+					if (!ParseNumber(Args[2 + i], V[i])) return false;
+				int32 Agent = 0;
+				if (Args.Num() == 9 && (!ParseNumber(Args[8], Agent) || Agent < 0)) return false;
+				FWorldContext* PIE = GEngine ? GEngine->GetWorldContextFromType(EWorldType::PIE) : nullptr;
+				UWorld* W = (PIE && PIE->World()) ? PIE->World() : (GEngine ? GEngine->GetEditorWorld() : nullptr);
+				FNavigationSystem* Nav = W ? W->GetNavigationSystem() : nullptr;
+				TArray<FVector> Points;
+				const ENavPathResult Result = Nav ? Nav->FindPath(FVector(V[0], V[1], V[2]), FVector(V[3], V[4], V[5]), Points, Agent)
+				                                  : ENavPathResult::NotInitialized;
+				FLog::Log(ELogVerbosity::Info, "NAV PATH -> {} ({} waypoints)", NavPathResultToString(Result), Points.Num());
+				for (int32 i = 0; i < Points.Num(); ++i)
+					FLog::Log(ELogVerbosity::Info, "  [{}] ({:.1f}, {:.1f}, {:.1f})", i, Points[i].X, Points[i].Y, Points[i].Z);
+				NavDebugDraw::PathWaypoints = Points;
+				NavDebugDraw::bPathPartial = Result == ENavPathResult::PartialPath;
+				return true;
+			}
 			if (Args.Num() >= 2 && EqualsIgnoreCase(Args[1], "PROJECT"))
 			{
 				if (Args.Num() != 5 && Args.Num() != 6) return false;
