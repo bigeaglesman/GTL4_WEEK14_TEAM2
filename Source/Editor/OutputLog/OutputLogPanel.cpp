@@ -17,6 +17,7 @@
 #include "Engine/Engine.h"
 #include "Navigation/NavigationSystem.h"
 #include "Navigation/NavWorldSource.h"
+#include "Navigation/NavDebugDraw.h"
 #include "GameFramework/Actor.h"
 #include <format>
 #include <memory>
@@ -915,8 +916,25 @@ void FOutputLogPanel::RegisterCommands()
 
 	// Navigation: build the NavMesh from the landscape in the PIE world (if running) or the editor world.
 	// Temporary trigger until level load builds it (Step 9). Result goes to the log.
-	Add("NAV", "NAV BUILD", [](const TArray<FString>& Args, const FString&)
+	// NAV SHOW [0|1] [AgentIndex]: wireframe of GetNavMeshDebugData in the level viewport (Step 4).
+	Add("NAV", "NAV BUILD | NAV SHOW [0|1] [AgentIndex]", [](const TArray<FString>& Args, const FString&)
 	    {
+			if (Args.Num() >= 2 && EqualsIgnoreCase(Args[1], "SHOW"))
+			{
+				if (Args.Num() > 4) return false;
+				bool bOn = !NavDebugDraw::bShow;
+				if (Args.Num() >= 3)
+				{
+					if (Args[2] != "0" && Args[2] != "1") return false;
+					bOn = Args[2] == "1";
+				}
+				int32 Agent = NavDebugDraw::AgentIndex;
+				if (Args.Num() == 4 && (!ParseNumber(Args[3], Agent) || Agent < 0)) return false;
+				NavDebugDraw::bShow = bOn;
+				NavDebugDraw::AgentIndex = Agent;
+				FLog::Log(ELogVerbosity::Info, "NAV SHOW = {} (agent {})", bOn ? 1 : 0, Agent);
+				return true;
+			}
 			if (Args.Num() != 2 || !EqualsIgnoreCase(Args[1], "BUILD")) return false;
 			FWorldContext* PIEContext = GEngine ? GEngine->GetWorldContextFromType(EWorldType::PIE) : nullptr;
 			UWorld* World = (PIEContext && PIEContext->World()) ? PIEContext->World() : (GEngine ? GEngine->GetEditorWorld() : nullptr);
@@ -933,6 +951,13 @@ void FOutputLogPanel::RegisterCommands()
 			          NumComponents, Terrain.Vertices.Num(), World->IsGameWorld() ? "PIE" : "Editor");
 			const bool bOk = NavSys->BuildNavigation(Terrain, TArray<FNavStaticMeshInstance>(), FNavAgentConfig());
 			FLog::Log(bOk ? ELogVerbosity::Info : ELogVerbosity::Error, "NAV BUILD: {}", bOk ? "done" : "failed");
+			if (bOk)
+			{
+				FNavDebugMesh Debug;
+				NavSys->GetNavMeshDebugData(Debug);
+				FLog::Log(ELogVerbosity::Info, "NAV BUILD: {} surface triangles, {} boundary edges (NAV SHOW 1 to view)",
+				          Debug.TriangleIndices.Num() / 3, Debug.EdgeIndices.Num() / 2);
+			}
 			return true; });
 
 	Add("p.LogBursts", "p.LogBursts [0|1]", [](const TArray<FString>& Args, const FString&)
