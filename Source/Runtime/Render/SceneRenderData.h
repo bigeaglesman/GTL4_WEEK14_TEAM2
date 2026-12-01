@@ -45,6 +45,14 @@ struct FRenderStats
 	uint32 CascadeViewsRedrawn = 0;
 	uint32 CascadeViewsCached = 0;
 
+	// stat landscape (UE의 STAT_LandscapeDrawCalls·STAT_LandscapeTriangles 자리). 메인 뷰 패킷 기준이다
+	static constexpr int32 MaxLandscapeStatLODs = 16;
+	uint32 LandscapeSectionsRendered = 0;  // 컬링을 통과해 그린 섹션(청크) 수
+	uint32 LandscapeDrawCalls = 0;         // 섹션 하나 = 패스당 드로우 콜 1번
+	uint64 LandscapeTriangles = 0;         // 고른 LOD로 실제 그린 삼각형 수
+	uint64 LandscapeTrianglesAtLOD0 = 0;   // 같은 섹션을 전부 LOD 0으로 그렸다면의 삼각형 수
+	uint32 LandscapeLODCounts[MaxLandscapeStatLODs] = {}; // [LOD] = 그 LOD로 그린 섹션 수
+
 	void Reset() { *this = FRenderStats(); }
 };
 

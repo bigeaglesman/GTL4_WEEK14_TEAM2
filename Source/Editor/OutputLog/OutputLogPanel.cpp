@@ -9,6 +9,7 @@
 #include "Editor/Viewports/ViewportToolbarWidgets.h"
 
 #include "Components/SkinnedMeshComponent.h"
+#include "Engine/LandscapeSceneProxy.h"
 #include "Components/ParticleSystemComponent.h"
 #include "Particles/ParticleEmitterInstance.h"
 #include "Particles/ParticleTypes.h"
@@ -856,7 +857,7 @@ void FOutputLogPanel::RegisterCommands()
 				FLog::Log(ELogVerbosity::Info, "{:03d}: {}", i, History[i]);
 			return true; });
 
-	Add("STAT", "STAT <fps|memory|profile|light|decal|skinning|all|none>", [](const TArray<FString>&, const FString& Line)
+	Add("STAT", "STAT <fps|memory|profile|light|decal|skinning|landscape|all|none>", [](const TArray<FString>&, const FString& Line)
 	    {
 			FString Message;
 			FStatOverlay::ExecCommand(Line, Message);   // 해석은 엔진 쪽에 맡긴다
@@ -904,6 +905,16 @@ void FOutputLogPanel::RegisterCommands()
 			if (!ParseToggle(Args, USkinnedMeshComponent::bUseGPUSkinning, bOn)) return false;
 			USkinnedMeshComponent::SetGPUSkinningEnabled(bOn);
 			FLog::Log(ELogVerbosity::Info, "r.GPUSkinning = {}", bOn ? 1 : 0);
+			return true; });
+
+	// UE의 FreezeRendering 자리. 지금은 랜드스케이프 LOD 선택만 멈춘다 (프러스텀 컬링은 계속 돈다).
+	// 인자 없이 치면 켜고 끄기를 번갈아 한다.
+	Add("FreezeRendering", "FreezeRendering [0|1]", [](const TArray<FString>& Args, const FString&)
+	    {
+			bool bOn = false;
+			if (!ParseToggle(Args, FLandscapeSceneProxy::bFreezeLOD, bOn)) return false;
+			FLandscapeSceneProxy::bFreezeLOD = bOn;
+			FLog::Log(ELogVerbosity::Info, "FreezeRendering = {} (landscape LOD {})", bOn ? 1 : 0, bOn ? "frozen" : "live");
 			return true; });
 
 	Add("r.Skinning.ForceUpdate", "r.Skinning.ForceUpdate [0|1]", [](const TArray<FString>& Args, const FString&)
@@ -1191,6 +1202,7 @@ void FOutputLogPanel::RegisterCommands()
 	RegisterSuggestion("Stat", "LIGHT", "STAT LIGHT", "Lighting stats overlay");
 	RegisterSuggestion("Stat", "DECAL", "STAT DECAL", "Decal stats overlay");
 	RegisterSuggestion("Stat", "SKINNING", "STAT SKINNING", "Skeletal skinning overlay");
+	RegisterSuggestion("Stat", "LANDSCAPE", "STAT LANDSCAPE", "Landscape culling/LOD overlay");
 	RegisterSuggestion("Stat", "ALL", "STAT ALL", "Enable all stat overlays");
 	RegisterSuggestion("Stat", "NONE", "STAT NONE", "Hide all stat overlays");
 
@@ -1208,6 +1220,7 @@ void FOutputLogPanel::RegisterCommands()
 	RegisterSuggestion("Cmd", "p.BindCollide log", "p.BindCollide log", "Log OnParticleCollide callbacks");
 	RegisterSuggestion("Cmd", "p.BindCollide clear-template", "p.BindCollide clear-template", "SetTemplate(nullptr) inside the callback");
 	RegisterSuggestion("Cmd", "p.BindCollide off", "p.BindCollide off", "Remove test callbacks");
+	RegisterSuggestion("Cmd", "FreezeRendering", "FreezeRendering", "Toggle: keep landscape LODs chosen from the current camera");
 	RegisterSuggestion("Cmd", "p.Freeze 1", "p.Freeze 1", "Freeze all live particles in place");
 	RegisterSuggestion("Cmd", "p.Freeze 0", "p.Freeze 0", "Unfreeze all live particles");
 	RegisterSuggestion("Cmd", "p.Particles Activate", "p.Particles Activate", "Activate all particle components");
