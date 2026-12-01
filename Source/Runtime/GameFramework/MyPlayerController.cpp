@@ -38,6 +38,9 @@ namespace
 void AMyPlayerController::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	// 커서 모드(클릭 이동, 피킹)는 걸어 다니는 캐릭터를 조종할 때만 쓴다. 차량 같은 다른 폰이면 항상 꺼 둔다.
+	if (bShowMouseCursor && !Cast<AMyCharacter>(GetPawn()))
+		bShowMouseCursor = false;
 	UpdateClickMarker(DeltaTime);
 	UpdatePathFollowing(DeltaTime);
 
@@ -394,7 +397,9 @@ void AMyPlayerController::InputKey(int32 Key, bool bDown)
 	// F9: 마우스 커서 표시를 토글한다 (UE에서는 입력 이벤트가 SetShowMouseCursor를 부르는 것과 같다)
 	if (Key == static_cast<int32>(EKeyCode::F9))
 	{
-		bShowMouseCursor = !bShowMouseCursor;
+		// 캐릭터가 아닌 폰(차량 등)은 커서 모드를 켜지 않는다
+		if (Cast<AMyCharacter>(GetPawn()))
+			bShowMouseCursor = !bShowMouseCursor;
 		return;
 	}
 	// 커서 모드에서 우클릭: 커서 아래 지형을 찾아 클릭 마커(테스트용 데칼)를 띄운다. 공격 대신 피킹이 된다.
