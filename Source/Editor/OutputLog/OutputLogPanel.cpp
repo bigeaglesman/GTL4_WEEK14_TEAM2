@@ -931,7 +931,7 @@ void FOutputLogPanel::RegisterCommands()
 	// NAV PROJECT X Y Z [AgentIndex]: ProjectPointToNavigation on the current world's NavMesh (Step 5).
 	// NAV PATH X0 Y0 Z0 X1 Y1 Z1 [AgentIndex] | NAV PATH CLEAR: FindPath, drawn as a polyline (Step 6).
 	Add("NAV", "NAV BUILD | NAV SHOW [0|1] [AgentIndex] | NAV PROJECT X Y Z [AgentIndex] | NAV PATH X0 Y0 Z0 X1 Y1 Z1 [AgentIndex] | NAV PATH CLEAR",
-	    [](const TArray<FString>& Args, const FString&)
+	    [this](const TArray<FString>& Args, const FString&)
 	    {
 			if (Args.Num() >= 2 && EqualsIgnoreCase(Args[1], "PATH"))
 			{
@@ -985,7 +985,8 @@ void FOutputLogPanel::RegisterCommands()
 			if (Args.Num() >= 2 && EqualsIgnoreCase(Args[1], "SHOW"))
 			{
 				if (Args.Num() > 4) return false;
-				bool bOn = !NavDebugDraw::bShow;
+				if (!EditorSettings) return false;
+				bool bOn = !EditorSettings->ShowFlags.NavMeshOverlay;
 				if (Args.Num() >= 3)
 				{
 					if (Args[2] != "0" && Args[2] != "1") return false;
@@ -993,7 +994,7 @@ void FOutputLogPanel::RegisterCommands()
 				}
 				int32 Agent = NavDebugDraw::AgentIndex;
 				if (Args.Num() == 4 && (!ParseNumber(Args[3], Agent) || Agent < 0)) return false;
-				NavDebugDraw::bShow = bOn;
+				EditorSettings->ShowFlags.NavMeshOverlay = bOn;
 				NavDebugDraw::AgentIndex = Agent;
 				FLog::Log(ELogVerbosity::Info, "NAV SHOW = {} (agent {})", bOn ? 1 : 0, Agent);
 				return true;

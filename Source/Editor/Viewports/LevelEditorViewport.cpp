@@ -259,7 +259,7 @@ void FLevelEditorViewportClient::Draw(const FSceneView* View, FScenePassCallback
 			}
 			// NAV SHOW 1: NavMesh wireframe, depth tested (it sits 1 cell above the ground).
 			// Large NavMeshes draw triangles only near the camera (line budget).
-			NavDebugDraw::Draw(GetWorld(), LineBatcher, SceneView.ViewLocation);
+			NavDebugDraw::Draw(GetWorld(), LineBatcher, SceneView.ViewLocation, EngineShowFlags.ShowFlags.NavMeshOverlay);
 
 			LineBatcher->OnRender(SceneView.ViewProjectionMatrix);
 			// 선택한 물리 형상은 별도 배치로 깊이 검사를 끄고 그려 메시 표면에 묻히지 않게 한다.

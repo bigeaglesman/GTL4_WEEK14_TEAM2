@@ -6,13 +6,13 @@
 
 class UWorld;
 class FLineBatcher;
+class FRenderer;
+struct FSceneView;
 
-// D: temporary wireframe view of GetNavMeshDebugData, toggled by the "NAV SHOW" console command.
-// Lets D check the NavMesh in the editor (Step 4) before B's filled overlay exists.
-// B's overlay (semi-transparent fill + depth bias) replaces this; it is not part of the B/C contract.
+// FNavDebugMesh visualization, toggled by "NAV SHOW 0|1 [AgentIndex]".
+// DrawOverlay supplies translucent green triangles with depth bias; Draw supplies boundaries/path lines.
 namespace NavDebugDraw
 {
-	extern bool bShow;       // NAV SHOW 0|1
 	extern int32 AgentIndex; // NAV SHOW 1 <AgentIndex>
 
 	// FLineBatcher holds 65536 vertices (32768 lines) per frame for all debug drawing and silently
@@ -28,5 +28,7 @@ namespace NavDebugDraw
 
 	// Boundary edges (bright) first, then detail triangle edges (dim): all of them if they fit in
 	// MaxLines, otherwise the triangles nearest ViewLocation. Logs one warning when lines are dropped.
-	void Draw(const UWorld* World, FLineBatcher* Lines, const FVector& ViewLocation);
+	void Draw(const UWorld* World, FLineBatcher* Lines, const FVector& ViewLocation, bool bShowNavMesh);
+	// Render graph pass with scene color/depth bound. NAV SHOW controls fill and existing lines.
+	void DrawOverlay(const UWorld* World, FRenderer* Renderer, const FSceneView& View);
 }
