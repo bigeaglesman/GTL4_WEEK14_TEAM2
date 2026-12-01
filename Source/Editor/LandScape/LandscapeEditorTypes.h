@@ -32,6 +32,8 @@ struct FLandscapeImportSettings
 	int32 ComponentCountX = 8;
 	int32 ComponentCountY = 8;
 
+	bool HasSplatMap() const { return !SplatMapFilePath.empty(); }
+
 	int32 GetOverallResolutionX() const
 	{
 		return SectionSizeQuads * SectionsPerComponent * ComponentCountX + 1;

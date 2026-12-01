@@ -14,11 +14,14 @@ namespace
 bool FLandscapeSampleData::IsValid() const
 {
 	if (ResolutionX < 2 || ResolutionY < 2 ||
-	    static_cast<uint64>(Heights.Num()) != static_cast<uint64>(ResolutionX) * ResolutionY ||
-	    !IsTextureReady(SplatMap))
+	    static_cast<uint64>(Heights.Num()) != static_cast<uint64>(ResolutionX) * ResolutionY)
 	{
 		return false;
 	}
+	if (!HasSplatMap())
+		return true;
+	if (!IsTextureReady(SplatMap))
+		return false;
 
 	for (int32 Layer = 0; Layer < LayerCount; ++Layer)
 	{

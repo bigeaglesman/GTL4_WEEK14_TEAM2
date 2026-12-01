@@ -36,7 +36,7 @@ FLandscapeMaterialResources::~FLandscapeMaterialResources() = default;
 
 bool FLandscapeMaterialResources::Initialize(const FLandscapeSampleData& Data)
 {
-	if (!Data.IsValid() || Data.SplatMap->GetResource()->GetFormat() != DXGI_FORMAT_R8G8B8A8_UNORM)
+	if (!Data.HasSplatMap() || !Data.IsValid() || Data.SplatMap->GetResource()->GetFormat() != DXGI_FORMAT_R8G8B8A8_UNORM)
 		return false;
 	FLandscapeLayerParams Params;
 	for (int32 Layer = 0; Layer < FLandscapeSampleData::LayerCount; ++Layer)

@@ -9,7 +9,8 @@ struct FLandscapeSampleData;
 class FLandscapeSampleLoader
 {
 public:
-	// 전체 성공 시에만 OutData를 교체한다. 실패한 임시 텍스처도 에셋 매니저가 관리한다.
+	// SplatMap 미지정 시 높이만 로드한다. 전체 성공 시에만 OutData를 교체한다.
+	// 실패한 임시 텍스처도 에셋 매니저가 관리한다.
 	static bool Load(const FLandscapeImportSettings& Settings, FLandscapeSampleData& OutData, FString& OutError);
 
 private:

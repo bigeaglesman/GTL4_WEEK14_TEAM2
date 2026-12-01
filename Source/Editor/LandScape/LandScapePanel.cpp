@@ -232,6 +232,11 @@ void FLandScapePanel::DrawNewLandscapeSection()
 		                                  {
 			                                  EdMode->GetUISettings().Material = Picked;
 		                                  });
+		if (!Settings.Material)
+		{
+			DrawPropertyLabel("기본 머티리얼");
+			ImGui::TextWrapped("머티리얼 미지정: 엔진 기본 머티리얼을 사용합니다.");
+		}
 
 		DrawPropertyLabel("재질 반복 크기 (XY)");
 		ImGui::SetNextItemWidth(-FLT_MIN);
@@ -377,7 +382,14 @@ void FLandScapePanel::DrawNewLandscapeSection()
 void FLandScapePanel::DrawSampleDataSettings()
 {
 	FLandscapeImportSettings& Settings = EdMode->GetUISettings();
-	DrawTexturePath("SplatMap (RGBA)", Settings.SplatMapFilePath, true);
+	DrawTexturePath("SplatMap (RGBA, 선택)", Settings.SplatMapFilePath, true);
+	DrawPropertyLabel("재질 사용");
+	if (!Settings.HasSplatMap())
+	{
+		ImGui::TextWrapped("단일 머티리얼 사용 (미지정 시 기본 머티리얼). 4개 레이어 텍스처는 사용하지 않습니다.");
+		return;
+	}
+	ImGui::TextWrapped("SplatMap으로 4개 레이어를 혼합합니다.");
 	DrawPropertyLabel("채널 순서");
 	ImGui::TextWrapped("R=풀, G=흙, B=바위, A=모래 (A도 가중치)");
 	constexpr const char* LayerLabels[] = {"R · 풀", "G · 흙", "B · 바위", "A · 모래"};
@@ -401,8 +413,10 @@ void FLandScapePanel::DrawTexturePath(const char* Label, FString& Path, bool bSp
 	char PathBuffer[4096] = {};
 	std::snprintf(PathBuffer, sizeof(PathBuffer), "%s", Path.c_str());
 	const float BrowseWidth = EditorStyle::Scale(30.0f);
-	ImGui::SetNextItemWidth((std::max)(1.0f, ImGui::GetContentRegionAvail().x - BrowseWidth - ImGui::GetStyle().ItemSpacing.x));
-	if (ImGui::InputTextWithHint("##Path", "텍스처 파일 경로", PathBuffer, sizeof(PathBuffer)))
+	const float ButtonCount = bSplatMap ? 2.0f : 1.0f;
+	ImGui::SetNextItemWidth((std::max)(1.0f, ImGui::GetContentRegionAvail().x -
+	    ButtonCount * (BrowseWidth + ImGui::GetStyle().ItemSpacing.x)));
+	if (ImGui::InputTextWithHint("##Path", bSplatMap ? "비우면 단일 머티리얼 사용" : "텍스처 파일 경로", PathBuffer, sizeof(PathBuffer)))
 	{
 		Path = PathBuffer;
 	}
@@ -410,6 +424,14 @@ void FLandScapePanel::DrawTexturePath(const char* Label, FString& Path, bool bSp
 	if (ImGui::Button("...##Browse", ImVec2(BrowseWidth, 0.0f)))
 	{
 		BrowseTextureFile(Path, bSplatMap);
+	}
+	if (bSplatMap)
+	{
+		ImGui::SameLine();
+		if (ImGui::Button("X##Clear", ImVec2(BrowseWidth, 0.0f)))
+			Path.clear();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("SplatMap을 해제하고 단일 머티리얼을 사용합니다.");
 	}
 	ImGui::PopID();
 }

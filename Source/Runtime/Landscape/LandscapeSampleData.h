@@ -18,6 +18,8 @@ struct FLandscapeSampleData
 	UTexture2D* Normals[LayerCount] = {};
 	bool FlipNormalY[LayerCount] = {};
 
+	// 스플랫 맵이 없으면 높이 데이터만 검증하며 단일/기본 머티리얼을 사용한다.
+	bool HasSplatMap() const { return SplatMap != nullptr; }
 	bool IsValid() const;
 	void Reset();
 };

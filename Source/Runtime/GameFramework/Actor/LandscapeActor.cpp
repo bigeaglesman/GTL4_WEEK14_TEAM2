@@ -22,14 +22,20 @@ bool ALandscape::ImportSampleData(FLandscapeSampleData&& Data, int32 SectionSize
 	{
 		return false;
 	}
-	if (LandscapeMaterial && (LandscapeMaterial->MaterialDomain != EMaterialDomain::Surface ||
-	                          LandscapeMaterial->BlendMode != EMaterialBlendMode::Opaque))
+	if (Data.HasSplatMap() && LandscapeMaterial &&
+	    (LandscapeMaterial->MaterialDomain != EMaterialDomain::Surface ||
+	     LandscapeMaterial->BlendMode != EMaterialBlendMode::Opaque))
 		return false;
-	auto Resources = MakeShared<FLandscapeMaterialResources>();
-	if (!Resources->Initialize(Data))
+	TSharedPtr<const FLandscapeMaterialResources> Resources;
+	if (Data.HasSplatMap())
 	{
-		KRS_LOG(Error, "Landscape 4레이어 재질 리소스 생성 실패");
-		return false;
+		auto LayerResources = MakeShared<FLandscapeMaterialResources>();
+		if (!LayerResources->Initialize(Data))
+		{
+			KRS_LOG(Error, "Landscape 4레이어 재질 리소스 생성 실패");
+			return false;
+		}
+		Resources = std::move(LayerResources);
 	}
 	LandscapeResources = std::move(Resources);
 	SampleData = std::move(Data);

@@ -152,6 +152,9 @@ bool FLandscapeSampleLoader::ValidateInputFiles(const FLandscapeImportSettings& 
 		return false;
 	}
 
+	// 스플랫 맵을 생략하면 레이어 경로도 사용하지 않고 단일 머티리얼로 렌더링한다.
+	if (!Settings.HasSplatMap())
+		return true;
 	if (!ResolveFile(Settings.SplatMapFilePath, "SplatMap", Resolved, OutError) ||
 	    !ValidatePng(Resolved, "SplatMap", 4, false, OutError))
 		return false;
@@ -197,6 +200,8 @@ bool FLandscapeSampleLoader::LoadHeightmap(const FLandscapeImportSettings& Setti
 bool FLandscapeSampleLoader::LoadSurfaceTextures(const FLandscapeImportSettings& Settings, FLandscapeSampleData& OutData,
                                                FString& OutError)
 {
+	if (!Settings.HasSplatMap())
+		return true;
 	if (!LoadTexture(Settings.SplatMapFilePath, "SplatMap", OutData.SplatMap, OutError))
 		return false;
 	if (OutData.SplatMap->GetResource()->GetFormat() != DXGI_FORMAT_R8G8B8A8_UNORM)
