@@ -3,6 +3,7 @@
 #include "Navigation/NavigationSystem.h"
 
 class UWorld;
+class ANavMeshDataActor;
 
 // Collects NavMesh input from what is placed in a world, so callers (level load, editor
 // command) do not have to know about landscape or static mesh components.
@@ -30,4 +31,28 @@ namespace NavWorldSource
 	// The instances point into UStaticMesh assets: build before the assets are unloaded.
 	// Returns the number of instances added.
 	int32 CollectStaticMeshes(const UWorld& World, TArray<FNavStaticMeshInstance>& OutInstances);
+
+	// ---- Step 9-1: editor build + .navdata save/load (Unreal: Build Paths + ARecastNavMesh serialization) ----
+
+	// The level's ANavMeshDataActor (first one; a second one is reported and ignored). nullptr if none.
+	ANavMeshDataActor* FindNavMeshActor(const UWorld& World);
+
+	// Editor only (Build > Build Paths, NAV BUILD): collects the terrain + static meshes and builds one
+	// NavMesh per agent of the level's ANavMeshDataActor, placing one with the default agents if the
+	// level has none. Refuses game worlds (PIE/standalone restore the saved NavMesh, they never build).
+	bool BuildForWorld(UWorld& World);
+
+	// <Scene>.navdata next to ScenePath (same folder, same stem).
+	FString GetNavDataPathForScene(const FString& ScenePath);
+
+	// Scene save (FJsonArchive::SaveWorld, before the JSON is written): writes the world's NavMesh to
+	// <Scene>.navdata and records the file name + input hash on the actor, so the JSON points at it.
+	// No actor -> nothing to do. Not built -> the actor is saved with no file (load warns).
+	void SaveForWorld(UWorld& World, const FString& ScenePath);
+
+	// Scene load (FJsonArchive::LoadWorld, after the JSON is read; editor open, LoadMap, standalone):
+	// reads the actor's .navdata into the world's FNavigationSystem without running Recast.
+	// Missing/corrupt/old file -> no NavMesh + warning. Hash mismatch -> loaded + "needs rebuild" warning
+	// (the file vs the actor always; vs the loaded geometry in editor worlds only, like Unreal).
+	void LoadForWorld(UWorld& World, const FString& ScenePath);
 }
