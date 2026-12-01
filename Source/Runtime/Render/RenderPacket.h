@@ -9,6 +9,7 @@
 #include <bit>
 
 class FPrimitiveSceneProxy;
+class FLandscapeMaterialResources;
 inline constexpr uint32 InvalidObjectSlot = ~0u;
 
 struct FRenderPacket
@@ -21,6 +22,7 @@ struct FRenderPacket
 	uint32 InstanceCount = 0;
 
 	UMaterial* Material = nullptr;
+	TSharedPtr<const FLandscapeMaterialResources> LandscapeResources;
 	const void* MaterialParamData = nullptr;
 	float CameraToParticleDistance = 0.0f;
 	uint32 MaterialParamDataSize = 0;
@@ -28,6 +30,7 @@ struct FRenderPacket
 	uint32 IndexCount = 0; // 0이면 인덱스 버퍼 전체를 사용한다
 	uint32 Slot = InvalidObjectSlot;
 	int32 DebugWeightBone = -1; // 웨이트 히트맵 본 번호. -1이면 끔
+	int32 LandscapeLOD = -1;   // 지형만 0 이상. 디버그 색상·통계가 공유하는 선택 LOD
 };
 
 inline const FVertexFactory* GetPacketVertexFactory(const FRenderPacket& Packet)

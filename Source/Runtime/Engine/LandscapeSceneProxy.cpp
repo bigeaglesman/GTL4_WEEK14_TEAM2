@@ -73,6 +73,7 @@ void FLandscapeSceneProxy::RebuildVertexBuffer(const ULandscapeComponent& Landsc
 void FLandscapeSceneProxy::UpdateRenderState()
 {
 	RenderState.reset();
+	LandscapeResources.reset();
 	UpdateCommonFlags();
 
 	const ULandscapeComponent* Landscape = static_cast<const ULandscapeComponent*>(GetComponent());
@@ -101,14 +102,24 @@ void FLandscapeSceneProxy::UpdateRenderState()
 
 	// LOD마다 팩토리를 미리 묶어 둔다. 그릴 때는 고른 LOD의 팩토리만 패킷에 싣는다
 	NumLODs = (std::min)(SharedBuffers->GetNumLODs(), MaxLODs);
+	const FLandscapeUVParams UVParams = Landscape->BuildUVParams();
 	for (int32 LOD = 0; LOD < NumLODs; ++LOD)
-		VertexFactories[LOD].Init(VertexBuffer.get(), SharedBuffers->GetIndexBuffer(LOD), HeightBuffer.get(), MorphParamsBuffer.get());
+	{
+		if (!VertexFactories[LOD].Init(VertexBuffer.get(), SharedBuffers->GetIndexBuffer(LOD),
+		    HeightBuffer.get(), MorphParamsBuffer.get(), UVParams))
+		{
+			NumLODs = 0;
+			return;
+		}
+	}
+
 	if (NumLODs == 0 || !VertexFactories[0].IsValid() || !HeightBuffer || !MorphParamsBuffer)
 		return;
 
 	// 섹션 하나: 머티리얼과 LOD 0 기준 인덱스 수. 실제 그릴 인덱스 수는 GetDynamicMeshElements가 LOD에 맞춰 넣는다
 	auto State = MakeShared<FMeshRenderState>();
 	State->Sections.Add({Landscape->GetLandscapeMaterial(), 0, SharedBuffers->GetIndexBuffer(0)->GetIndexCount()});
+	LandscapeResources = Landscape->GetLandscapeResources();
 	RenderState = State;
 }
 
@@ -210,6 +221,8 @@ void FLandscapeSceneProxy::GetDynamicMeshElements(FRenderQueue& Queue, const FVi
 		Packet.Proxy = this;
 		Packet.VertexFactory = &VertexFactory;
 		Packet.Material = Section.Material;
+		Packet.LandscapeResources = LandscapeResources;
+		Packet.LandscapeLOD = LOD;
 		Packet.StartIndex = Section.StartIndex;
 		Packet.IndexCount = VertexFactory.GetIndexBuffer()->GetIndexCount();
 	}

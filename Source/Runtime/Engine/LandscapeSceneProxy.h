@@ -5,6 +5,7 @@
 #include "Render/VertexFactory.h"
 
 class ULandscapeComponent;
+class FLandscapeMaterialResources;
 class FLandscapeSharedBuffers;
 class FLandscapeRenderSystem;
 
@@ -35,6 +36,7 @@ public:
 
 	void UpdateRenderState() override;
 	bool HasDynamicMeshElements() const override { return true; }
+	bool IsLandscape() const override { return true; }
 	void GetDynamicMeshElements(FRenderQueue& Queue, const FViewContext& View) override;
 
 	// FreezeRendering 콘솔 명령이 켜고 끈다. 켜는 순간의 카메라를 저장해 두고, 꺼질 때까지 모든 섹션이 그 카메라로 LOD를 고른다.
@@ -45,6 +47,8 @@ public:
 	int32 GetLastRenderedLOD() const { return LastRenderedLOD; }
 
 private:
+	TSharedPtr<const FLandscapeMaterialResources> LandscapeResources;
+
 	// LOD를 고를 때 필요한 카메라 정보만 따로 둔다. 그림자 패스나 FreezeRendering 중에는 저장해 둔 값을 쓴다
 	struct FLODView
 	{

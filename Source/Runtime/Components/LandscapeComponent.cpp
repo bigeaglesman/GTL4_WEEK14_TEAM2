@@ -122,6 +122,33 @@ void ULandscapeComponent::SetLandscapeMaterial(UMaterial* InMaterial)
 	MarkRenderStateDirty();
 }
 
+void ULandscapeComponent::SetLandscapeResources(const TSharedPtr<const FLandscapeMaterialResources>& InResources)
+{
+	LandscapeResources = InResources;
+	MarkRenderStateDirty();
+}
+
+bool ULandscapeComponent::SetUVSettings(const FVector2& InTileWorldSize, const FVector2& InTilingOffset)
+{
+	if (!FLandscapeUVParams::AreTilingSettingsValid(InTileWorldSize, InTilingOffset))
+		return false;
+	TileWorldSize = InTileWorldSize;
+	TilingOffset = InTilingOffset;
+	// GPU 자원은 프록시가 소유한다. 다음 렌더 상태 갱신 때 모든 LOD의 UV 상수를 갱신한다.
+	MarkRenderStateDirty();
+	return true;
+}
+
+FLandscapeUVParams ULandscapeComponent::BuildUVParams() const
+{
+	FLandscapeUVParams Params;
+	const float InvQuadsX = 1.0f / static_cast<float>((std::max)(GlobalResolutionX - 1, 1));
+	const float InvQuadsY = 1.0f / static_cast<float>((std::max)(GlobalResolutionY - 1, 1));
+	Params.SplatUVScaleBias = FVector4(InvQuadsX, InvQuadsY, SectionBaseX * InvQuadsX, SectionBaseY * InvQuadsY);
+	Params.TilingUVScaleBias = FVector4(1.0f / TileWorldSize.X, 1.0f / TileWorldSize.Y, TilingOffset.X, TilingOffset.Y);
+	return Params;
+}
+
 void ULandscapeComponent::Serialize(FStructuredArchive::FRecord Record)
 {
 	// SectionBaseX/Y, ComponentSizeQuads(UPROPERTY)와 Transform·충돌 설정은 부모가 "Properties"로 쓴다
@@ -165,12 +192,14 @@ void ULandscapeComponent::Serialize(FStructuredArchive::FRecord Record)
 }
 
 void ULandscapeComponent::InitHeights(int32 InSectionBaseX, int32 InSectionBaseY, int32 InComponentSizeQuads,
-                                      const TArray<uint16>& GlobalHeights, int32 GlobalResolutionX, int32 GlobalResolutionY)
+                                      const TArray<uint16>& GlobalHeights, int32 InGlobalResolutionX, int32 InGlobalResolutionY)
 {
 	SectionBaseX = InSectionBaseX;
 	SectionBaseY = InSectionBaseY;
 	//한 컴포넌트의 한 변에 쿼드가 몇개인지
 	ComponentSizeQuads = InComponentSizeQuads;
+	GlobalResolutionX = InGlobalResolutionX;
+	GlobalResolutionY = InGlobalResolutionY;
 
 	// 자기 영역 (Q+1)^2 개를 복사한다. 이웃 조각과 경계 정점을 공유한다.
 	const int32 Verts = ComponentSizeQuads + 1;
@@ -186,7 +215,7 @@ void ULandscapeComponent::InitHeights(int32 InSectionBaseX, int32 InSectionBaseY
 	BuildRenderData(GlobalHeights, GlobalResolutionX, GlobalResolutionY);
 }
 
-void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, int32 GlobalResolutionX, int32 GlobalResolutionY)
+void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, int32 InGlobalResolutionX, int32 InGlobalResolutionY)
 {
 	const int32 Q = ComponentSizeQuads;
 	const int32 Verts = Q + 1;
@@ -194,7 +223,7 @@ void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, i
 	// 전체 격자 좌표의 높이. 이웃 조각의 값도 여기서 읽는다.
 	auto GlobalHeightAt = [&](int32 gx, int32 gy)
 	{
-		return ToLocalHeight(GlobalHeights[gy * GlobalResolutionX + gx]);
+		return ToLocalHeight(GlobalHeights[gy * InGlobalResolutionX + gx]);
 	};
 
 	TArray<FLandscapeVertex>& Vertices = RenderVertices;
@@ -217,9 +246,9 @@ void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, i
 			// 중앙차분: 양옆 이웃의 높이 차 / 두 이웃 사이 거리.
 			// 지형 가장자리에서는 한쪽 이웃이 없으므로 거리가 1이 되어 전진·후진 차분이 된다.
 			const int32 Left = (std::max)(gx - 1, 0);
-			const int32 Right = (std::min)(gx + 1, GlobalResolutionX - 1);
+			const int32 Right = (std::min)(gx + 1, InGlobalResolutionX - 1);
 			const int32 Down = (std::max)(gy - 1, 0);
-			const int32 Up = (std::min)(gy + 1, GlobalResolutionY - 1);
+			const int32 Up = (std::min)(gy + 1, InGlobalResolutionY - 1);
 			const float DzDx = (GlobalHeightAt(Right, gy) - GlobalHeightAt(Left, gy)) / static_cast<float>((std::max)(Right - Left, 1));
 			const float DzDy = (GlobalHeightAt(gx, Up) - GlobalHeightAt(gx, Down)) / static_cast<float>((std::max)(Up - Down, 1));
 

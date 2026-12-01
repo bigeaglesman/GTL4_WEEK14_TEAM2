@@ -14,6 +14,7 @@
 #include "Text/TextRenderer.h"
 #include "Render/SkyboxRenderer.h"
 #include "Core/Misc/Paths.h"
+#include "Landscape/LandscapeMaterialResources.h"
 #include "Render/PostProcess/DOFRenderer.h"
 #include "Render/PostProcess/ExposureMeterRenderer.h"
 #include "Render/PostProcess/LensFlareRenderer.h"
@@ -33,8 +34,11 @@ bool FRenderer::Init()
 	ObjectCB = RenderCommand::CreateConstantBuffer(sizeof(FForwardObjectConstants));
 	ViewCB = RenderCommand::CreateConstantBuffer(sizeof(FMatrix));
 	MaterialCB = RenderCommand::CreateConstantBuffer(sizeof(FForwardMaterialConstants));
-	if (!ObjectCB || !ViewCB || !MaterialCB)
+	DisabledLandscapeLayerCB = RenderCommand::CreateConstantBuffer(sizeof(FLandscapeLayerParams));
+	if (!ObjectCB || !ViewCB || !MaterialCB || !DisabledLandscapeLayerCB || !DisabledLandscapeLayerCB->GetBuffer())
 		return false;
+	const FLandscapeLayerParams DisabledParams;
+	RenderCommand::UpdateBufferData(DisabledLandscapeLayerCB.get(), &DisabledParams, sizeof(DisabledParams));
 	return true;
 }
 
@@ -53,9 +57,16 @@ void FRenderer::BindBatch(const FMeshDrawBatch& Batch)
 
 	if (Batch.bBindViewConstants)
 		RenderCommand::BindConstantBuffer(0, ViewCB.get(), EShaderBindFlagBits::Vertex);
-	for (int32 Index = 0; Index < Batch.Textures.Num(); ++Index)
-		RenderCommand::BindShaderResource(Index, Batch.Textures[Index].Texture,
-		                                  Batch.Textures[Index].Stages);
+	for (const FMeshDrawBatch::FTextureBinding& Binding : Batch.Textures)
+		RenderCommand::BindShaderResource(Binding.Slot, Binding.Texture, Binding.Stages);
+
+	// 레거시 지형에는 비활성 상수를 바인딩해 앞 드로우의 4레이어 설정이 남지 않도록 한다.
+	FConstantBuffer* LayerCB = nullptr;
+	if (Batch.LandscapeResources)
+		LayerCB = Batch.LandscapeResources->GetLayerParamBuffer();
+	else if (Batch.VertexFactory->GetType() == EVertexFactoryType::Landscape)
+		LayerCB = DisabledLandscapeLayerCB.get();
+	RenderCommand::BindConstantBuffer(LandscapeLayerBufferSlot, LayerCB, EShaderBindFlagBits::Pixel);
 
 	RenderCommand::BindSamplerState(0, Batch.Sampler, Batch.SamplerStages);
 
@@ -83,17 +94,22 @@ void FRenderer::BindObject(const FMeshDrawBatch& Batch, const FMeshDrawBatch::FI
 
 void FRenderer::DrawMeshes(std::span<const FMeshDrawBatch> Batches)
 {
-	uint32 PreviousTextureCount = 0;
+	TArray<FMeshDrawBatch::FTextureBinding> PreviousTextures;
 	for (const FMeshDrawBatch& Batch : Batches)
 	{
+		// 개수로 정리하면 t16처럼 비연속인 슬롯과 VS/PS 전환을 처리할 수 없다.
+		for (const auto& Previous : PreviousTextures)
+		{
+			EShaderBindFlagBits NextStages = EShaderBindFlagBits::None;
+			for (const auto& Next : Batch.Textures)
+				if (Next.Slot == Previous.Slot)
+					NextStages |= Next.Stages;
+			const EShaderBindFlagBits UnusedStages = Previous.Stages & ~NextStages;
+			if (UnusedStages != EShaderBindFlagBits::None)
+				RenderCommand::UnbindShaderResources(Previous.Slot, 1, UnusedStages);
+		}
 		BindBatch(Batch);
-		const uint32 TextureCount = static_cast<uint32>(Batch.Textures.Num());
-		if (PreviousTextureCount > TextureCount)
-			RenderCommand::UnbindShaderResources(TextureCount,
-			                                     PreviousTextureCount - TextureCount,
-			                                     EShaderBindFlagBits::Vertex | EShaderBindFlagBits::Pixel);
-
-		PreviousTextureCount = TextureCount;
+		PreviousTextures = Batch.Textures;
 		for (const FMeshDrawBatch::FItem& Item : Batch.Items)
 		{
 			BindObject(Batch, Item);
@@ -103,6 +119,10 @@ void FRenderer::DrawMeshes(std::span<const FMeshDrawBatch> Batches)
 				RenderCommand::DrawIndexed(Item.IndexCount, Item.StartIndex);
 		}
 	}
+	// 이 호출이 소유한 슬롯만 정리한다. Forward 조명 등의 전역 슬롯은 보존한다.
+	for (const auto& Binding : PreviousTextures)
+		RenderCommand::UnbindShaderResources(Binding.Slot, 1, Binding.Stages);
+	RenderCommand::BindConstantBuffer(LandscapeLayerBufferSlot, nullptr, EShaderBindFlagBits::Pixel);
 }
 
 void FRenderer::EnsurePerObjectSlotCapacity(uint32 SlotCount)

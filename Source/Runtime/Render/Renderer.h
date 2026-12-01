@@ -59,6 +59,7 @@ private:
 	TUniquePtr<FConstantBuffer> ObjectCB;
 	TUniquePtr<FConstantBuffer> ViewCB;
 	TUniquePtr<FConstantBuffer> MaterialCB;
+	TUniquePtr<FConstantBuffer> DisabledLandscapeLayerCB;
 	TUniquePtr<FConstantBuffer> PerObjectSlotCB;
 	TUniquePtr<FConstantBuffer> ToneMapConstants;
 	TUniquePtr<FConstantBuffer> DecalConstants;

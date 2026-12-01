@@ -49,6 +49,10 @@ private:
 	void DrawNewLandscapeSection();
 	void DrawPropertyLabel(const char* Label);
 	void BrowseHeightmapFile();
+	void DrawSampleDataSettings();
+	void DrawTexturePath(const char* Label, FString& Path, bool bSplatMap = false);
+	void BrowseTextureFile(FString& Path, bool bSplatMap);
+	void UseSamplePreset();
 	void UpdateHeightmapResolutionFromFile(const FString& FilePath);
 	void FitToData();
 

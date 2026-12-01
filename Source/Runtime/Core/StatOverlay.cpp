@@ -70,7 +70,7 @@ bool FStatOverlay::ExecCommand(const FString& CommandLine, FString& OutMessage)
 
 	if (Tokens.Num() < 2)
 	{
-		OutMessage = "Usage: stat <fps|memory|profile|all|none>";
+		OutMessage = "Usage: stat <fps|memory|profile|light|decal|skinning|particle|physics|terrain|all|none>";
 		return true;
 	}
 

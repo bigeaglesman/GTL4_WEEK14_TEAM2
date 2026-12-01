@@ -24,6 +24,7 @@ struct FMeshDrawBatch
 	{
 		UTexture2D* Texture = nullptr;
 		EShaderBindFlagBits Stages = EShaderBindFlagBits::Pixel;
+		uint32 Slot = 0;
 	};
 
 	struct FItem
@@ -38,6 +39,7 @@ struct FMeshDrawBatch
 		bool bReceivesDecals = true;
 		FAABB Bounds{};
 		const FPrimitiveSceneProxy* Proxy = nullptr;
+		int32 LandscapeLOD = -1;
 	};
 
 	FPipelineState Pipeline;
@@ -45,6 +47,7 @@ struct FMeshDrawBatch
 	const FVertexFactory* VertexFactory = nullptr;
 
 	TArray<FTextureBinding> Textures;
+	TSharedPtr<const FLandscapeMaterialResources> LandscapeResources;
 	ESamplerState Sampler = ESamplerState::LinearClamp;
 	EShaderBindFlagBits SamplerStages = EShaderBindFlagBits::Pixel;
 	std::array<uint8, sizeof(FForwardMaterialConstants)> MaterialData{};

@@ -30,6 +30,7 @@
 #include <atomic>
 #include <cstring>
 #include <utility>
+#include <unordered_set>
 
 DECLARE_CYCLE_STAT("Frustum Cull", STAT_FrustumCull);
 DECLARE_CYCLE_STAT("Gather Elements", STAT_GatherElements);
@@ -41,6 +42,26 @@ namespace
 {
 	std::atomic<uint32> GCascadeCount{4};
 	std::atomic<float> GCascadeLogRatio{0.8f};
+
+	struct FLandscapeDebugConstants
+	{
+		FMatrix World;
+		FMatrix View;
+		FMatrix Projection;
+		FVector4 Color;
+	};
+	static_assert(sizeof(FLandscapeDebugConstants) == 208);
+	static_assert(sizeof(FLandscapeDebugConstants) <= sizeof(FForwardObjectConstants));
+
+	FVector4 GetLandscapeLODColor(int32 LOD)
+	{
+		static const FVector4 Colors[] = {
+			FVector4(0.10f, 0.90f, 0.20f, 0.45f),
+			FVector4(0.10f, 0.40f, 1.00f, 0.45f),
+			FVector4(1.00f, 0.85f, 0.10f, 0.45f),
+			FVector4(1.00f, 0.15f, 0.10f, 0.45f)};
+		return Colors[std::clamp(LOD, 0, 3)];
+	}
 
 	struct FDecalItemRef
 	{
@@ -284,6 +305,98 @@ void FSceneRenderer::UnbindForwardLighting(FRenderer* Renderer)
 	RenderCommand::UnbindShaderResources(11, 1, EShaderBindFlagBits::Vertex | EShaderBindFlagBits::Pixel);
 }
 
+void FSceneRenderer::RecordLandscapeBaseDraws(const TArray<FMeshDrawBatch>& Batches)
+{
+	FRenderStats& Stats = RenderData.RenderStats;
+	Stats.LandscapeChunksDrawn = 0;
+	Stats.LandscapeBaseDrawCalls = 0;
+	Stats.LandscapeBaseTriangles = 0;
+	std::fill(std::begin(Stats.LandscapeChunksByLOD), std::end(Stats.LandscapeChunksByLOD), 0u);
+	std::unordered_set<const FPrimitiveSceneProxy*> DrawnChunks;
+	for (const FMeshDrawBatch& Batch : Batches)
+	{
+		if (!Batch.VertexFactory || Batch.VertexFactory->GetType() != EVertexFactoryType::Landscape)
+			continue;
+		for (const FMeshDrawBatch::FItem& Item : Batch.Items)
+		{
+			++Stats.LandscapeBaseDrawCalls;
+			Stats.LandscapeBaseTriangles += static_cast<uint64>(Item.IndexCount / 3) * std::max(Item.InstanceCount, 1u);
+			// 복수 섹션이나 디버그 재드로우가 청크 수를 부풀리지 않도록 프록시 단위로 센다.
+			if (Item.IndexCount && Item.Proxy && DrawnChunks.insert(Item.Proxy).second)
+			{
+				++Stats.LandscapeChunksDrawn;
+				++Stats.LandscapeChunksByLOD[std::clamp(Item.LandscapeLOD, 0, 3)];
+			}
+		}
+	}
+}
+
+void FSceneRenderer::RenderLandscapeDebug(FRenderer* Renderer, const FSceneRenderOptions& Options)
+{
+	if (!bCorePassSucceeded || ForwardBatches.IsEmpty())
+		return;
+	FShaderProgram* Shader = FRenderResourceManager::ResolveShader(
+		FRenderResourceManager::FindShaderProgram("EngineResources/Shaders/LandscapeDebug.hlsl"), EVertexFactoryType::Landscape);
+	if (!Shader || !Shader->VertexShader || !Shader->PixelShader)
+	{
+		RenderData.RenderStats.bLandscapeDebugShaderReady = false;
+		return; // 디버그 셰이더가 없어도 기존 지형 화면을 유지한다.
+	}
+
+	TArray<FMeshDrawBatch> LODBatches, WireBatches;
+	for (const FMeshDrawBatch& Source : ForwardBatches)
+	{
+		if (!Source.VertexFactory || Source.VertexFactory->GetType() != EVertexFactoryType::Landscape)
+			continue;
+		const auto AddDebugBatch = [&](bool bWire, bool bLOD, TArray<FMeshDrawBatch>& Destination)
+		{
+			FMeshDrawBatch Batch;
+			Batch.VertexFactory = Source.VertexFactory;
+			Batch.Pipeline.Shader = Shader;
+			Batch.Pipeline.RasterizerState = bWire ? ERasterizerState::Wireframe : ERasterizerState::SolidOverlay;
+			Batch.Pipeline.BlendState = EBlendState::AlphaBlend;
+			Batch.Pipeline.DepthStencilState = EDepthStencilState::PrepassReadOnly;
+			Batch.bUseObjectSlots = false;
+			Batch.bBindViewConstants = false;
+			Batch.ObjectBindingSlot = 0;
+			Batch.ObjectStages = EShaderBindFlagBits::Vertex;
+			for (const FMeshDrawBatch::FItem& Original : Source.Items)
+			{
+				if (!Original.IndexCount || Original.ObjectDataSize < sizeof(FForwardObjectConstants))
+					continue;
+				FForwardObjectConstants Object;
+				std::memcpy(&Object, Original.ObjectData.data(), sizeof(Object));
+				const FLandscapeDebugConstants Constants{
+					Object.World, Object.View, Object.Projection,
+					bLOD ? GetLandscapeLODColor(Original.LandscapeLOD) : FVector4(1.0f, 1.0f, 1.0f, 0.85f)};
+				FMeshDrawBatch::FItem Item = Original;
+				std::memcpy(Item.ObjectData.data(), &Constants, sizeof(Constants));
+				Item.ObjectDataSize = sizeof(Constants);
+				Batch.Items.Add(std::move(Item));
+			}
+			if (!Batch.Items.IsEmpty())
+				Destination.Add(std::move(Batch));
+		};
+		if (Options.ShowFlags.LandscapeLODColor)
+			AddDebugBatch(View.bIsWireframe, true, LODBatches);
+		if (Options.ShowFlags.LandscapeWireframe && !View.bIsWireframe)
+			AddDebugBatch(true, false, WireBatches);
+	}
+	SCOPED_GPU_STAT(GPUStats::STAT_GPU_LandscapeDebug);
+	if (!LODBatches.IsEmpty())
+	{
+		Renderer->DrawMeshes(LODBatches);
+		for (const auto& Batch : LODBatches)
+			RenderData.RenderStats.LandscapeLODDrawCalls += Batch.Items.Num();
+	}
+	if (!WireBatches.IsEmpty())
+	{
+		Renderer->DrawMeshes(WireBatches);
+		for (const auto& Batch : WireBatches)
+			RenderData.RenderStats.LandscapeWireDrawCalls += Batch.Items.Num();
+	}
+}
+
 bool FSceneRenderer::AddWorldNormalPass(FRenderGraphBuilder& Graph, FRenderer* Renderer,
                                         FSceneViewTargets& Targets, const FSceneRenderOptions& Options)
 {
@@ -304,7 +417,10 @@ bool FSceneRenderer::AddWorldNormalPass(FRenderGraphBuilder& Graph, FRenderer* R
 			bCorePassSucceeded = Processor.Build(View, RenderData.RenderQueue,
 				&RenderData, EMeshPassType::WorldNormal, Batches);
 			if (bCorePassSucceeded)
-				Renderer->DrawMeshes(Batches); });
+			{
+				Renderer->DrawMeshes(Batches);
+				RecordLandscapeBaseDraws(Batches);
+			} });
 }
 
 bool FSceneRenderer::AddCorePasses(FRenderGraphBuilder& Graph, FRenderer* Renderer, FSceneViewTargets& Targets,
@@ -519,6 +635,7 @@ bool FSceneRenderer::AddCorePasses(FRenderGraphBuilder& Graph, FRenderer* Render
 			}
 			SCOPED_GPU_STAT(GPUStats::STAT_GPU_ForwardOpaque);
 			Renderer->DrawMeshes(ForwardBatches);
+			RecordLandscapeBaseDraws(ForwardBatches);
 
 			// 언리얼 본 가중치 히트맵: 활성화된 스켈레탈 메시 위에 와이어프레임 오버레이를 한 번 더 그린다.
 			if (!View.bIsWireframe)
@@ -1046,6 +1163,18 @@ bool FSceneRenderer::AddViewportPasses(FRenderGraphBuilder& Graph, FRenderer* Re
 			return false;
 	}
 
+	// 후처리 뒤에 단색 디버그를 그린다. 표면 깊이로 가려진 선은 숨기고 깊이는 쓰지 않는다.
+	if (Options.ShowFlags.StaticMeshes && (Options.ShowFlags.LandscapeLODColor ||
+	    (Options.ShowFlags.LandscapeWireframe && !View.bIsWireframe)) &&
+	    !Options.ShowFlags.VisualizeWorldNormal && !Options.ShowFlags.VisualizeSceneDepth &&
+	    !Options.ShowFlags.VisualizeLightCulling && !Options.ShowFlags.VisualizeCascades &&
+	    !Options.ShowFlags.VisualizeDepthOfField)
+	{
+		if (!Graph.AddRasterPass(MakeViewportPass("TerrainDebug", FinalColor, Depth),
+		    [this, Renderer, Options] { RenderLandscapeDebug(Renderer, Options); }))
+			return false;
+	}
+
 	if (!AddOverlayPass(Graph, "EditorSurface", FinalColor, Depth, Overlay.EditorSurface) ||
 	    !AddOverlayPass(Graph, "EditorLines", FinalColor, Depth, Overlay.EditorLines) ||
 	    !AddOverlayPass(Graph, "EditorGrid", FinalColor, Depth, Overlay.EditorGrid) ||
@@ -1177,6 +1306,10 @@ void FSceneRenderer::GatherRenderPackets(FScene& Scene, FSceneRenderData& Data,
 	}
 
 	RenderStats.TotalPrimitives = Scene.PrimitiveSceneProxies.Num();
+	RenderStats.LandscapeChunksTotal = Scene.GetLandscapeChunkCount();
+	for (const FPrimitiveSceneProxy* Proxy : VisibleProxies)
+		if (Proxy->IsLandscape())
+			++RenderStats.LandscapeChunksInView;
 
 	RenderStats.VisiblePrimitives = VisibleProxies.Num();
 
