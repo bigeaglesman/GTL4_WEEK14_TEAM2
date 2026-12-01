@@ -3,13 +3,17 @@
 #include <d3d11.h>
 #include <span>
 #include "Core/Types.h"
+#include "Landscape/LandscapeUVParams.h"
 
 class FVertexBuffer;
 class FIndexBuffer;
 class FStructuredBuffer;
+class FConstantBuffer;
 
 inline constexpr uint32 BoneMatrixBufferSlot = 14; // GpuSkinCommon.hlsli의 t14
 inline constexpr uint32 ClothVertexBufferSlot = 15;
+inline constexpr uint32 LandscapeUVBufferSlot = 4; // VF_Landscape.hlsli의 b4
+inline constexpr uint32 LandscapeSplatSamplerSlot = 1;
 
 enum class EVertexFactoryType : uint8
 {
@@ -108,12 +112,17 @@ public:
 class FLandscapeVertexFactory : public FVertexFactory
 {
 public:
-	void Init(FVertexBuffer* VB, FIndexBuffer* IB)
-	{
-		VertexBuffer = VB;
-		IndexBuffer = IB;
-	}
+	FLandscapeVertexFactory();
+	~FLandscapeVertexFactory() override;
+	void Init(FVertexBuffer* VB, FIndexBuffer* IB, const FLandscapeUVParams& Params);
+	bool UpdateUVParams(const FLandscapeUVParams& Params);
+	const FLandscapeUVParams& GetUVParams() const { return UVParams; }
+	void Bind() const override;
 	EVertexFactoryType GetType() const override { return EVertexFactoryType::Landscape; }
+
+private:
+	FLandscapeUVParams UVParams;
+	TUniquePtr<FConstantBuffer> UVConstantBuffer;
 };
 
 // 빔, 리본 공용. 정점이 이미 월드 좌표이고 인스턴싱하지 않는다

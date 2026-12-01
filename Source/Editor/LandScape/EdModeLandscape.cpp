@@ -1,15 +1,14 @@
 #include "EnginePCH.h"
 #include "Editor/LandScape/EdModeLandscape.h"
-#include "Core/Misc/Paths.h"
 #include "Core/EngineLog.h"
-#include "LandscapeFileFormatInterface.h"
-#include "LandscapeFileFormatPng.h"
-#include "LandscapeFileFormatRaw.h"
+#include "LandscapeSampleLoader.h"
 #include "Editor/KurisuEd/Editor.h"          
 #include "Editor/KurisuEd/EditorEngine.h"
 #include "GameFramework/Actor/LandscapeActor.h"
+#include "Landscape/LandscapeUVParams.h"
 #include "Math/Transform.h"
 #include "Render/LineBatcher.h"
+#include "Render/Material.h"
 
 void FEdModeLandscape::DrawNewLandscapePreview(FLineBatcher& Lines) const
 {
@@ -49,81 +48,32 @@ void FEdModeLandscape::DrawNewLandscapePreview(FLineBatcher& Lines) const
 void FEdModeLandscape::ImportLandscape()
 {
 	const FLandscapeImportSettings& Settings = UISettings;
-
-	KRS_LOG(Info, "Landscape Import requested: file='{}', heightmap={}x{}, overall={}x{}, components={}x{} ({})",
-	        Settings.HeightmapFilePath,
-	        Settings.HeightmapWidth,
-	        Settings.HeightmapHeight,
-	        Settings.GetOverallResolutionX(),
-	        Settings.GetOverallResolutionY(),
-	        Settings.ComponentCountX,
-	        Settings.ComponentCountY,
-	        Settings.GetTotalComponents());
-
-	// TODO: 하이트맵 파일 Import -> 해상도 맞추기 -> ALandscape 스폰 -> Landscape->Import(HeightData)
-
-	//확장자를 알아내서, png로 처리할지 raw로 처리할지를 가름
-	FString Ext = FPaths::GetExtension(Settings.HeightmapFilePath,false);
-
-	const std::filesystem::path WidePath = FPaths::FromUtf8(Settings.HeightmapFilePath);
-
-	// 파일을 고를 때 패널이 확인해 둔 해상도. 포맷 Import가 실제 크기와 비교한다.
-	const FLandscapeFileResolution ExpectedResolution(static_cast<uint32>(Settings.HeightmapWidth),
-	                                                  static_cast<uint32>(Settings.HeightmapHeight));
-
-	FLandscapeImportData<uint16> HeightData;
-
-	if (_stricmp(Ext.c_str(), "png") == 0)
-	{
-		FLandscapeHeightFileFormat_Png Format;
-		HeightData = Format.Import(WidePath.c_str(), ExpectedResolution);
-	}
-	else if (_stricmp(Ext.c_str(), "raw") == 0 || _stricmp(Ext.c_str(), "r16") == 0)
-	{
-		FLandscapeHeightmapFileFormat_Raw Format;
-		HeightData = Format.Import(WidePath.c_str(), ExpectedResolution);
-	}
-	else
-	{
-		KRS_LOG(Error, "지원하지 않는 하이트맵 포맷: '{}'", Settings.HeightmapFilePath);
-		return;
-	}
-
-	if (HeightData.ResultCode == ELandscapeImportResult::Error)
-	{
-		KRS_LOG(Error, "하이트맵 임포트 실패: '{}' ({})", Settings.HeightmapFilePath, HeightData.ErrorMessage);
-		return;
-	}
-
-	//해상도
-	const int32 FileX = Settings.HeightmapWidth;
-	const int32 FileY = Settings.HeightmapHeight;
-	const int32 TargetX = Settings.GetOverallResolutionX(); // Q * N + 1
-	const int32 TargetY = Settings.GetOverallResolutionY();
-
-	TArray<uint16> LandscapeHeights;
-	if (FileX == TargetX && FileY == TargetY)
-	{
-		LandscapeHeights = std::move(HeightData.Data); // 그대로 쓴다
-	}
-	else
-	{
-		// 크기가 다르다 → 맞춘다 (언리얼 ExpandOffset 방식)
-		LandscapeHeights.SetNum(TargetX * TargetY);
-		for (int32 y = 0; y < TargetY; ++y)
-			for (int32 x = 0; x < TargetX; ++x)
-			{
-				const int32 SrcX = (std::min)(x, FileX - 1); // 모자라면 가장자리 값으로 채움
-				const int32 SrcY = (std::min)(y, FileY - 1); // 남으면 자연히 잘려 나감
-				LandscapeHeights[y * TargetX + x] = HeightData.Data[SrcY * FileX + SrcX];
-			}
-	}
-
-	//ALandscape 스폰,임포트
+	LastImportError.clear();
 	UWorld* World = GEditor ? GEditor->GetEditorWorld() : nullptr;
 	if (!World)
 	{
-		KRS_LOG(Error, "랜드스케이프를 만들 에디터 월드가 없다.");
+		LastImportError = "랜드스케이프를 만들 에디터 월드가 없습니다.";
+		KRS_LOG(Error, "{}", LastImportError);
+		return;
+	}
+
+	if (!FLandscapeUVParams::AreTilingSettingsValid(Settings.TileWorldSize, Settings.TilingOffset))
+	{
+		LastImportError = "타일 월드 크기는 양수여야 하며, 크기·역수·UV 오프셋은 유한한 값이어야 합니다.";
+		KRS_LOG(Error, "{}", LastImportError);
+		return;
+	}
+	if (Settings.Material && (Settings.Material->MaterialDomain != EMaterialDomain::Surface ||
+	                          Settings.Material->BlendMode != EMaterialBlendMode::Opaque))
+	{
+		LastImportError = "4레이어 지형에는 Surface/Opaque 머티리얼을 선택해 주세요.";
+		KRS_LOG(Error, "{}", LastImportError);
+		return;
+	}
+	FLandscapeSampleData Data;
+	if (!FLandscapeSampleLoader::Load(Settings, Data, LastImportError))
+	{
+		KRS_LOG(Error, "Landscape 샘플 로드 실패: {}", LastImportError);
 		return;
 	}
 
@@ -131,15 +81,26 @@ void FEdModeLandscape::ImportLandscape()
 	ALandscape* Landscape = World->SpawnActor<ALandscape>(NAME_None, &Transform);
 	if (!Landscape)
 	{
-		KRS_LOG(Error, "ALandscape 스폰 실패");
+		LastImportError = "ALandscape 생성에 실패했습니다.";
+		KRS_LOG(Error, "{}", LastImportError);
 		return;
 	}
-
-	Landscape->Import(LandscapeHeights,
-	                  Settings.SectionSizeQuads,
-	                  Settings.SectionsPerComponent,
-	                  Settings.ComponentCountX,
-	                  Settings.ComponentCountY);
-	//Landscape->SetLandscapeMaterial(Settings.Material);
-
+	if (!Landscape->SetUVSettings(Settings.TileWorldSize, Settings.TilingOffset))
+	{
+		LastImportError = "랜드스케이프 UV 설정 적용에 실패했습니다.";
+		Landscape->Destroy();
+		KRS_LOG(Error, "{}", LastImportError);
+		return;
+	}
+	if (!Landscape->ImportSampleData(std::move(Data), Settings.SectionSizeQuads, Settings.SectionsPerComponent,
+	                                 Settings.ComponentCountX, Settings.ComponentCountY))
+	{
+		LastImportError = "지형 생성에 실패했습니다. 청크 구성과 4레이어 재질 리소스를 확인해 주세요.";
+		Landscape->Destroy();
+		KRS_LOG(Error, "{}", LastImportError);
+		return;
+	}
+	Landscape->SetLandscapeMaterial(Settings.Material);
+	KRS_LOG(Info, "Landscape 샘플 임포트 완료: {}x{}, {}개 청크, SplatMap + 4개 albedo/normal 레이어",
+	        Settings.HeightmapWidth, Settings.HeightmapHeight, Settings.GetTotalComponents());
 }

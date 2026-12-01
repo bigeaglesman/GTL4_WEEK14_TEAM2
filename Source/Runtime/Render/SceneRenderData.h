@@ -21,6 +21,17 @@ struct FRenderStats
 	uint32 DrawCalls = 0;
 	uint64 Triangles = 0;
 
+	// 뷰 하나의 지형 통계. Base/LOD/Wire는 화면 패스만 집계하고 Depth/Shadow 패스는 제외한다.
+	uint32 LandscapeChunksTotal = 0;
+	uint32 LandscapeChunksInView = 0;
+	uint32 LandscapeChunksDrawn = 0;
+	uint32 LandscapeBaseDrawCalls = 0;
+	uint32 LandscapeLODDrawCalls = 0;
+	uint32 LandscapeWireDrawCalls = 0;
+	uint64 LandscapeBaseTriangles = 0;
+	uint32 LandscapeChunksByLOD[4] = {};
+	bool bLandscapeDebugShaderReady = true;
+
 	uint32 DirectionalCount = 0;
 	uint32 PointCount = 0;
 	uint32 SpotCount = 0;

@@ -4,6 +4,7 @@
 
 #include "Core/EngineLog.h"
 #include "Core/Misc/Paths.h"
+#include "Asset/AssetUtils.h"
 #include "Editor/Details/PropertyEditor.h"
 #include "Editor/EditorUI/EditorStyle.h"
 #include <stb_image.h>
@@ -15,7 +16,7 @@
 
 namespace
 {
-	constexpr int32 GSectionSizeOptions[] = {7, 15, 31, 63, 127, 255};
+	constexpr int32 GSectionSizeOptions[] = {7, 15, 31, 63, 64, 127, 255};
 	constexpr int32 GSectionsPerComponentOptions[] = {1, 2};
 	// RAW 해상도 후보로 인정할 최대 가로:세로 비율. 이보다 길쭉한 조합은 하이트맵으로 보지 않는다.
 	constexpr uint64 GMaxRawAspectRatio = 4;
@@ -151,6 +152,10 @@ void FLandScapePanel::DrawNewLandscapeSection()
 	DrawSubTab("파일에서 임포트", ELandscapeCreateSubTab::ImportFromFile);
 
 	ImGui::Spacing();
+	if (CurrentCreateSubTab == ELandscapeCreateSubTab::ImportFromFile && ImGui::Button("검증용 샘플 사용"))
+	{
+		UseSamplePreset();
+	}
 
 	if (FPropertyEditor::BeginPropertyGrid("LandscapeNewGrid"))
 	{
@@ -215,6 +220,11 @@ void FLandScapePanel::DrawNewLandscapeSection()
 			ImGui::EndDisabled();
 		}
 
+		if (CurrentCreateSubTab == ELandscapeCreateSubTab::ImportFromFile)
+		{
+			DrawSampleDataSettings();
+		}
+
 		// 머티리얼
 		DrawPropertyLabel("머티리얼");
 		FPropertyEditor::DrawMaterialSlot(Settings.Material, "LandscapeMaterial",
@@ -222,6 +232,15 @@ void FLandScapePanel::DrawNewLandscapeSection()
 		                                  {
 			                                  EdMode->GetUISettings().Material = Picked;
 		                                  });
+
+		DrawPropertyLabel("재질 반복 크기 (XY)");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::InputFloat2("##TileWorldSize", Settings.TileWorldSize.V, "%.2f");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("텍스처 한 번이 차지하는 월드 크기입니다. 두 값 모두 양수여야 합니다.");
+		DrawPropertyLabel("재질 UV 오프셋");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::InputFloat2("##TilingOffset", Settings.TilingOffset.V, "%.3f");
 
 		// 위치 / 회전 / 스케일
 		FPropertyEditor::DrawVector3("위치", Settings.Location.V, 0.0f);
@@ -346,6 +365,99 @@ void FLandScapePanel::DrawNewLandscapeSection()
 	{
 		EdMode->ImportLandscape();
 	}
+	if (!EdMode->GetLastImportError().empty())
+	{
+		ImGui::Spacing();
+		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.3f, 1.0f));
+		ImGui::TextWrapped("%s", EdMode->GetLastImportError().c_str());
+		ImGui::PopStyleColor();
+	}
+}
+
+void FLandScapePanel::DrawSampleDataSettings()
+{
+	FLandscapeImportSettings& Settings = EdMode->GetUISettings();
+	DrawTexturePath("SplatMap (RGBA)", Settings.SplatMapFilePath, true);
+	DrawPropertyLabel("채널 순서");
+	ImGui::TextWrapped("R=풀, G=흙, B=바위, A=모래 (A도 가중치)");
+	constexpr const char* LayerLabels[] = {"R · 풀", "G · 흙", "B · 바위", "A · 모래"};
+	for (int32 Layer = 0; Layer < FLandscapeSampleData::LayerCount; ++Layer)
+	{
+		ImGui::PushID(Layer);
+		DrawPropertyLabel(LayerLabels[Layer]);
+		ImGui::TextUnformatted(Settings.Layers[Layer].Name.c_str());
+		DrawTexturePath("Albedo", Settings.Layers[Layer].AlbedoPath);
+		DrawTexturePath("Normal", Settings.Layers[Layer].NormalPath);
+		DrawPropertyLabel("Normal Y 반전");
+		ImGui::Checkbox("##FlipNormalY", &Settings.Layers[Layer].bFlipNormalY);
+		ImGui::PopID();
+	}
+}
+
+void FLandScapePanel::DrawTexturePath(const char* Label, FString& Path, bool bSplatMap)
+{
+	ImGui::PushID(Label);
+	DrawPropertyLabel(Label);
+	char PathBuffer[4096] = {};
+	std::snprintf(PathBuffer, sizeof(PathBuffer), "%s", Path.c_str());
+	const float BrowseWidth = EditorStyle::Scale(30.0f);
+	ImGui::SetNextItemWidth((std::max)(1.0f, ImGui::GetContentRegionAvail().x - BrowseWidth - ImGui::GetStyle().ItemSpacing.x));
+	if (ImGui::InputTextWithHint("##Path", "텍스처 파일 경로", PathBuffer, sizeof(PathBuffer)))
+	{
+		Path = PathBuffer;
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("...##Browse", ImVec2(BrowseWidth, 0.0f)))
+	{
+		BrowseTextureFile(Path, bSplatMap);
+	}
+	ImGui::PopID();
+}
+
+void FLandScapePanel::BrowseTextureFile(FString& Path, bool bSplatMap)
+{
+	wchar_t FilePath[32768] = {};
+	OPENFILENAMEW Dialog = {};
+	Dialog.lStructSize = sizeof(Dialog);
+	Dialog.hwndOwner = GetActiveWindow();
+	Dialog.lpstrFile = FilePath;
+	Dialog.nMaxFile = static_cast<DWORD>(std::size(FilePath));
+	Dialog.lpstrFilter = bSplatMap
+	    ? L"RGBA PNG (*.png)\0*.png\0All Files (*.*)\0*.*\0"
+	    : L"Texture Files (*.png;*.dds;*.jpg;*.jpeg;*.tga;*.bmp)\0*.png;*.dds;*.jpg;*.jpeg;*.tga;*.bmp\0All Files (*.*)\0*.*\0";
+	Dialog.lpstrTitle = bSplatMap ? L"Select RGBA SplatMap" : L"Select Layer Texture";
+	Dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+	if (GetOpenFileNameW(&Dialog))
+	{
+		Path = FPaths::ToUtf8(std::filesystem::path(FilePath));
+	}
+}
+
+void FLandScapePanel::UseSamplePreset()
+{
+	FLandscapeImportSettings& Settings = EdMode->GetUISettings();
+	const FString Root = "Engine/Landscape/Samples/";
+	Settings.HeightmapFilePath = Root + "Heightmap.png";
+	Settings.SplatMapFilePath = Root + "SplatMap.png";
+	Settings.SectionSizeQuads = 64;
+	Settings.SectionsPerComponent = 1;
+	Settings.ComponentCountX = 8;
+	Settings.ComponentCountY = 8;
+	Settings.HeightmapWidth = 513;
+	Settings.HeightmapHeight = 513;
+	Settings.TileWorldSize = FVector2(1000.0f, 1000.0f);
+	Settings.TilingOffset = FVector2{};
+	constexpr const char* LayerNames[] = {"Grass", "Dirt", "Rock", "Sand"};
+	for (int32 Layer = 0; Layer < FLandscapeSampleData::LayerCount; ++Layer)
+	{
+		FLandscapeLayerSource& Source = Settings.Layers[Layer];
+		Source.Name = LayerNames[Layer];
+		Source.AlbedoPath = Root + Source.Name + "_Albedo.png";
+		Source.NormalPath = Root + Source.Name + "_Normal.png";
+		Source.bFlipNormalY = false;
+	}
+	std::snprintf(HeightmapPathBuffer, sizeof(HeightmapPathBuffer), "%s", Settings.HeightmapFilePath.c_str());
+	UpdateHeightmapResolutionFromFile(Settings.HeightmapFilePath);
 }
 
 void FLandScapePanel::DrawPropertyLabel(const char* Label)
@@ -366,7 +478,7 @@ void FLandScapePanel::BrowseHeightmapFile()
 	Dialog.hwndOwner = GetActiveWindow();
 	Dialog.lpstrFile = FilePath;
 	Dialog.nMaxFile = static_cast<DWORD>(std::size(FilePath));
-	Dialog.lpstrFilter = L"Heightmap Files (*.png;*.raw;*.r16;*.bmp;*.tga)\0*.png;*.raw;*.r16;*.bmp;*.tga\0All Files (*.*)\0*.*\0";
+	Dialog.lpstrFilter = L"Heightmap Files (*.png;*.raw;*.r16)\0*.png;*.raw;*.r16\0All Files (*.*)\0*.*\0";
 	Dialog.lpstrTitle = L"Select Heightmap File";
 	Dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 	if (!GetOpenFileNameW(&Dialog))
@@ -384,12 +496,13 @@ void FLandScapePanel::UpdateHeightmapResolutionFromFile(const FString& FilePath)
 {
 	FLandscapeImportSettings& Settings = EdMode->GetUISettings();
 	HeightmapResolutionCandidates.Empty();
+	const FString ResolvedPath = FAssetUtils::ResolveAssetFilePath(FilePath);
 
 	// PNG 등 이미지: 헤더의 해상도 하나뿐이다.
 	int32 Width = 0;
 	int32 Height = 0;
 	int32 Channels = 0;
-	if (stbi_info(FilePath.c_str(), &Width, &Height, &Channels) && Width > 0 && Height > 0)
+	if (stbi_info(ResolvedPath.c_str(), &Width, &Height, &Channels) && Width > 0 && Height > 0)
 	{
 		HeightmapResolutionCandidates.Add(FLandscapeFileResolution(static_cast<uint32>(Width), static_cast<uint32>(Height)));
 	}
@@ -397,7 +510,7 @@ void FLandScapePanel::UpdateHeightmapResolutionFromFile(const FString& FilePath)
 	{
 		// .raw / .r16: 헤더가 없으므로 16bit 픽셀 수(파일 크기 / 2)를 W x H로 나누는 조합이 후보다.
 		std::error_code Ec;
-		const uint64 FileSize = std::filesystem::file_size(FPaths::FromUtf8(FilePath), Ec);
+		const uint64 FileSize = std::filesystem::file_size(FPaths::FromUtf8(ResolvedPath), Ec);
 		if (!Ec && FileSize > 0 && FileSize % 2 == 0)
 		{
 			const uint64 PixelCount = FileSize / 2;
@@ -446,6 +559,6 @@ void FLandScapePanel::FitToData()
 {
 	FLandscapeImportSettings& Settings = EdMode->GetUISettings();
 	const int32 QuadsPerComponent = (std::max)(1, Settings.SectionSizeQuads * Settings.SectionsPerComponent);
-	Settings.ComponentCountX = std::clamp((Settings.HeightmapWidth + QuadsPerComponent - 1) / QuadsPerComponent, 1, 64);
-	Settings.ComponentCountY = std::clamp((Settings.HeightmapHeight + QuadsPerComponent - 1) / QuadsPerComponent, 1, 64);
+	Settings.ComponentCountX = std::clamp((Settings.HeightmapWidth - 1 + QuadsPerComponent - 1) / QuadsPerComponent, 1, 64);
+	Settings.ComponentCountY = std::clamp((Settings.HeightmapHeight - 1 + QuadsPerComponent - 1) / QuadsPerComponent, 1, 64);
 }

@@ -18,6 +18,8 @@ void FScene::AddPrimitive(UPrimitiveComponent* Component)
 	MarkRenderStateDirty(Proxy);
 
 	PrimitiveSceneProxies.Add(Proxy);
+	if (Proxy->IsLandscape())
+		++LandscapeChunkCount;
 	PrimitiveBounds.Add(FAABB{});
 	PrimitiveFlags.Add(0);
 
@@ -40,6 +42,8 @@ void FScene::RemovePrimitive(UPrimitiveComponent* Component)
 		RecordShadowInvalidation(Proxy->GetBounds());
 
 	PrimitiveSceneProxies.RemoveAtSwap(Index);
+	if (Proxy->IsLandscape())
+		--LandscapeChunkCount;
 	PrimitiveBounds.RemoveAtSwap(Index);
 	PrimitiveFlags.RemoveAtSwap(Index);
 
@@ -76,6 +80,7 @@ void FScene::RemoveAllPrimitives()
 		delete Proxy;
 	}
 	PrimitiveSceneProxies.Reset();
+	LandscapeChunkCount = 0;
 	PrimitiveBounds.Reset();
 	PrimitiveFlags.Reset();
 	DirtyProxies.Reset();

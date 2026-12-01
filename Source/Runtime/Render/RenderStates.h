@@ -8,6 +8,7 @@ enum class ERasterizerState : uint8
 	Wireframe,
 	LightShadow,
 	DirectionalLightShadow,
+	SolidOverlay,
 	Count
 };
 enum class EDepthStencilState : uint8

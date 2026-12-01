@@ -283,6 +283,13 @@ void FRenderDevice::CreateStates()
 		Desc.DepthBias = -50;
 		Desc.SlopeScaledDepthBias = -1.0f;
 		Device->CreateRasterizerState(&Desc, RasterizerStates[(uint8)ERasterizerState::Wireframe].GetAddressOf());
+		// 지형 LOD 색상은 기존 깊이를 보존한 채 표면보다 살짝 앞으로 당겨 덧그린다.
+		Desc.FillMode = D3D11_FILL_SOLID;
+		Desc.DepthBias = -1;
+		Desc.SlopeScaledDepthBias = -1.0f;
+		Desc.DepthBiasClamp = -0.0005f;
+		Device->CreateRasterizerState(&Desc, RasterizerStates[(uint8)ERasterizerState::SolidOverlay].GetAddressOf());
+		Desc.DepthBiasClamp = 0.0f;
 		Desc.DepthBias = 0;
 		Desc.SlopeScaledDepthBias = 0.0f;
 

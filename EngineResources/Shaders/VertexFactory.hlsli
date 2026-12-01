@@ -10,6 +10,9 @@ struct FVFIntermediates
     float3 WorldNormal;   // 정규화하지 않은 값
     float4 WorldTangent;  // xyz 정규화하지 않은 값, w = 종법선 부호
     float2 UV;
+#if VF_LANDSCAPE
+    float2 SplatUV;
+#endif
     float4 Color;
 };
 
@@ -23,6 +26,9 @@ FVFIntermediates VF_LocalToWorld(float3 Position, float3 Normal, float4 Tangent,
     const float Handedness = Tangent.w * (determinant((float3x3)World) < 0.0f ? -1.0f : 1.0f);
     Result.WorldTangent = float4(mul(float4(Tangent.xyz, 0.0f), World).xyz, Handedness);
     Result.UV = UV;
+#if VF_LANDSCAPE
+    Result.SplatUV = float2(0.0f, 0.0f);
+#endif
     Result.Color = Color;
     return Result;
 }

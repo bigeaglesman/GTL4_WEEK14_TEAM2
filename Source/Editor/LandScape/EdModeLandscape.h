@@ -20,6 +20,7 @@ public:
 
 	// 현재 UISettings로 하이트맵을 임포트해 랜드스케이프를 만든다.
 	void ImportLandscape();
+	const FString& GetLastImportError() const { return LastImportError; }
 
 	// 새 랜드스케이프 미리보기. 패널이 "관리 > 신규" 화면을 그리는 동안만 켠다.
 	void SetNewLandscapePreviewVisible(bool bVisible) { bNewLandscapePreviewVisible = bVisible; }
@@ -30,5 +31,6 @@ public:
 
 private:
 	FLandscapeImportSettings UISettings;
+	FString LastImportError;
 	bool bNewLandscapePreviewVisible = false;
 };

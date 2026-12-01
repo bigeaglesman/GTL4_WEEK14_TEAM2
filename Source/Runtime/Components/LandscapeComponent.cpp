@@ -56,12 +56,48 @@ void ULandscapeComponent::SetLandscapeMaterial(UMaterial* InMaterial)
 	MarkRenderStateDirty();
 }
 
+void ULandscapeComponent::SetLandscapeResources(const TSharedPtr<const FLandscapeMaterialResources>& InResources)
+{
+	LandscapeResources = InResources;
+	MarkRenderStateDirty();
+}
+
+bool ULandscapeComponent::SetUVSettings(const FVector2& InTileWorldSize, const FVector2& InTilingOffset)
+{
+	if (!FLandscapeUVParams::AreTilingSettingsValid(InTileWorldSize, InTilingOffset))
+		return false;
+	const FVector2 PreviousSize = TileWorldSize;
+	const FVector2 PreviousOffset = TilingOffset;
+	TileWorldSize = InTileWorldSize;
+	TilingOffset = InTilingOffset;
+	// 생성 전에는 설정만 보관한다. 생성 후 변경은 정점 버퍼 대신 상수 버퍼만 갱신한다.
+	if (VertexFactory.IsValid() && !VertexFactory.UpdateUVParams(BuildUVParams()))
+	{
+		TileWorldSize = PreviousSize;
+		TilingOffset = PreviousOffset;
+		return false;
+	}
+	return true;
+}
+
+FLandscapeUVParams ULandscapeComponent::BuildUVParams() const
+{
+	FLandscapeUVParams Params;
+	const float InvQuadsX = 1.0f / static_cast<float>((std::max)(GlobalResolutionX - 1, 1));
+	const float InvQuadsY = 1.0f / static_cast<float>((std::max)(GlobalResolutionY - 1, 1));
+	Params.SplatUVScaleBias = FVector4(InvQuadsX, InvQuadsY, SectionBaseX * InvQuadsX, SectionBaseY * InvQuadsY);
+	Params.TilingUVScaleBias = FVector4(1.0f / TileWorldSize.X, 1.0f / TileWorldSize.Y, TilingOffset.X, TilingOffset.Y);
+	return Params;
+}
+
 void ULandscapeComponent::InitHeights(int32 InSectionBaseX, int32 InSectionBaseY, int32 InComponentSizeQuads,
-                                      const TArray<uint16>& GlobalHeights, int32 GlobalResolutionX, int32 GlobalResolutionY)
+                                      const TArray<uint16>& GlobalHeights, int32 InGlobalResolutionX, int32 InGlobalResolutionY)
 {
 	SectionBaseX = InSectionBaseX;
 	SectionBaseY = InSectionBaseY;
 	ComponentSizeQuads = InComponentSizeQuads;
+	GlobalResolutionX = InGlobalResolutionX;
+	GlobalResolutionY = InGlobalResolutionY;
 
 	// 자기 영역 (Q+1)^2 개를 복사한다. 이웃 조각과 경계 정점을 공유한다.
 	const int32 Verts = ComponentSizeQuads + 1;
@@ -77,7 +113,7 @@ void ULandscapeComponent::InitHeights(int32 InSectionBaseX, int32 InSectionBaseY
 	BuildRenderData(GlobalHeights, GlobalResolutionX, GlobalResolutionY);
 }
 
-void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, int32 GlobalResolutionX, int32 GlobalResolutionY)
+void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, int32 InGlobalResolutionX, int32 InGlobalResolutionY)
 {
 	const int32 Q = ComponentSizeQuads;
 	const int32 Verts = Q + 1;
@@ -85,7 +121,7 @@ void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, i
 	// 전체 격자 좌표의 높이. 이웃 조각의 값도 여기서 읽는다.
 	auto GlobalHeightAt = [&](int32 gx, int32 gy)
 	{
-		return ToLocalHeight(GlobalHeights[gy * GlobalResolutionX + gx]);
+		return ToLocalHeight(GlobalHeights[gy * InGlobalResolutionX + gx]);
 	};
 
 	TArray<FLandscapeVertex> Vertices;
@@ -108,9 +144,9 @@ void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, i
 			// 중앙차분: 양옆 이웃의 높이 차 / 두 이웃 사이 거리.
 			// 지형 가장자리에서는 한쪽 이웃이 없으므로 거리가 1이 되어 전진·후진 차분이 된다.
 			const int32 Left = (std::max)(gx - 1, 0);
-			const int32 Right = (std::min)(gx + 1, GlobalResolutionX - 1);
+			const int32 Right = (std::min)(gx + 1, InGlobalResolutionX - 1);
 			const int32 Down = (std::max)(gy - 1, 0);
-			const int32 Up = (std::min)(gy + 1, GlobalResolutionY - 1);
+			const int32 Up = (std::min)(gy + 1, InGlobalResolutionY - 1);
 			const float DzDx = (GlobalHeightAt(Right, gy) - GlobalHeightAt(Left, gy)) / static_cast<float>((std::max)(Right - Left, 1));
 			const float DzDy = (GlobalHeightAt(gx, Up) - GlobalHeightAt(gx, Down)) / static_cast<float>((std::max)(Up - Down, 1));
 
@@ -154,7 +190,7 @@ void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, i
 	VertexBuffer = RenderCommand::CreateStaticVertexBuffer(
 	    Vertices.GetData(), sizeof(FLandscapeVertex) * static_cast<uint32>(Vertices.Num()), sizeof(FLandscapeVertex));
 	IndexBuffer = RenderCommand::CreateStaticIndexBuffer(Indices.GetData(), static_cast<uint32>(Indices.Num()));
-	VertexFactory.Init(VertexBuffer.get(), IndexBuffer.get());
+	VertexFactory.Init(VertexBuffer.get(), IndexBuffer.get(), BuildUVParams());
 
 	// 프록시가 새 버퍼로 섹션을 다시 만들고, 바뀐 Bounds로 컬링하게 한다
 	MarkRenderStateDirty();

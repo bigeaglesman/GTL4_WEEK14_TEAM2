@@ -456,6 +456,23 @@ void FViewportsPanel::DrawStatOverlay(ImDrawList* DrawList, const ImVec2& ViewMi
 
 	FSceneRenderData& RenderData = Client->GetRenderData();
 	const FRenderStats& Stats = RenderData.RenderStats;
+	if (FStatOverlay::IsEnabled(EStatFlags::Terrain))
+	{
+		Lines.Add({"Terrain (this view)", TitleColor});
+		Lines.Add({std::format("  Chunks drawn / total  {} / {}", Stats.LandscapeChunksDrawn, Stats.LandscapeChunksTotal), ValueColor});
+		Lines.Add({std::format("  In view (shown)  {}", Stats.LandscapeChunksInView), ValueColor});
+		Lines.Add({std::format("  Base draws  {}", Stats.LandscapeBaseDrawCalls), ValueColor});
+		Lines.Add({std::format("  LOD overlay draws  {}", Stats.LandscapeLODDrawCalls), ValueColor});
+		Lines.Add({std::format("  Wire overlay draws  {}", Stats.LandscapeWireDrawCalls), ValueColor});
+		Lines.Add({std::format("  View draws (base + debug)  {}", Stats.LandscapeBaseDrawCalls + Stats.LandscapeLODDrawCalls + Stats.LandscapeWireDrawCalls), ValueColor});
+		Lines.Add({"  Depth / shadow draws excluded", ValueColor});
+		Lines.Add({std::format("  Base triangles  {}", Stats.LandscapeBaseTriangles), ValueColor});
+		Lines.Add({std::format("  LOD 0/1/2/3 chunks  {}/{}/{}/{}", Stats.LandscapeChunksByLOD[0], Stats.LandscapeChunksByLOD[1],
+		                       Stats.LandscapeChunksByLOD[2], Stats.LandscapeChunksByLOD[3]), ValueColor});
+		Lines.Add({"  LOD colors: green / blue / yellow / red", ValueColor});
+		if (!Stats.bLandscapeDebugShaderReady)
+			Lines.Add({"  Terrain debug shader unavailable", IM_COL32(255, 100, 80, 255)});
+	}
 	if (FStatOverlay::IsEnabled(EStatFlags::Light))
 	{
 		Lines.Add({"Light", TitleColor});

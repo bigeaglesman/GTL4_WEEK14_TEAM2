@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Asset/AssetManager.h"
 #include "Core/EngineTimer.h"
+#include "Landscape/LandscapeMaterialResources.h"
 #include <algorithm>
 #include <cstring>
 
@@ -44,13 +45,17 @@ namespace
 
 	bool BuildBatch(FMeshDrawBatch& Batch, const FVertexFactory* VertexFactory,
 	                UMaterial* Material, EMeshPassType Pass, const FSceneView& View, ELightingModel LightingModel,
-	                const void* OverrideParams = nullptr, uint32 OverrideSize = 0)
+	                const void* OverrideParams = nullptr, uint32 OverrideSize = 0,
+	                const TSharedPtr<const FLandscapeMaterialResources>& LandscapeResources = {})
 	{
 		if (!VertexFactory || !VertexFactory->IsValid() || !Material)
 			return false;
 		Batch.VertexFactory = VertexFactory;
 		const EVertexFactoryType VFType = VertexFactory->GetType();
 		const bool bUsesUberShader = Pass == EMeshPassType::Forward || Pass == EMeshPassType::WorldNormal;
+		const bool bLandscapeLayers = bUsesUberShader && VFType == EVertexFactoryType::Landscape &&
+		                              LandscapeResources && LandscapeResources->IsValid();
+		Batch.LandscapeResources = bLandscapeLayers ? LandscapeResources : nullptr;
 		if (bUsesUberShader)
 		{
 			const bool bWorldNormal = Pass == EMeshPassType::WorldNormal;
@@ -89,7 +94,8 @@ namespace
 			const float MaskClip = Material->IsMasked() ? std::max(0.0f, Material->OpacityMaskClipValue) : -1.0f;
 			Params.SurfaceParams = FVector4(Material->bFlipNormalY ? 1.0f : 0.0f, MaskClip, bHasColor ? 1.0f : 0.0f,
 			                                GetNormalEncoding(Normal));
-			const FVector2 UV = Material->UVScrollSpeed * EngineTimer::GetTotalTime();
+			const FVector2 UV = VFType == EVertexFactoryType::Landscape
+			    ? FVector2{} : Material->UVScrollSpeed * EngineTimer::GetTotalTime();
 			Params.UVTransform = FVector4(UV.X, UV.Y, 1.0f, 1.0f);
 			std::memcpy(Batch.MaterialData.data(), &Params, sizeof(Params));
 			Batch.MaterialDataSize = sizeof(Params);
@@ -121,7 +127,8 @@ namespace
 			{
 				FStaticMeshMaterialParams Params{};
 				Params.BaseColor = Material->BaseColor;
-				Params.UVOffset = Material->UVScrollSpeed * EngineTimer::GetTotalTime();
+				Params.UVOffset = VFType == EVertexFactoryType::Landscape
+				    ? FVector2{} : Material->UVScrollSpeed * EngineTimer::GetTotalTime();
 				if (Material->IsTranslucent())
 				{
 					// 반투명 셰이더: x = 컬러 텍스처 사용 여부. 없으면 BaseColor만 쓴다
@@ -144,7 +151,18 @@ namespace
 					Batch.MaterialStages = EShaderBindFlagBits::Vertex | EShaderBindFlagBits::Pixel;
 			}
 		}
-		Batch.Sampler = Material->SamplerState;
+		Batch.Sampler = VFType == EVertexFactoryType::Landscape ? ESamplerState::LinearWrap : Material->SamplerState;
+		if (bLandscapeLayers)
+		{
+			// t8~t15의 기존 전역 리소스를 건드리지 않는다. 지형 텍스처는 모두 PS 전용이다.
+			for (int32 Layer = 0; Layer < FLandscapeSampleData::LayerCount; ++Layer)
+			{
+				Batch.Textures.Add({LandscapeResources->GetAlbedo(Layer), EShaderBindFlagBits::Pixel, static_cast<uint32>(Layer)});
+				Batch.Textures.Add({LandscapeResources->GetNormal(Layer), EShaderBindFlagBits::Pixel, static_cast<uint32>(Layer + 4)});
+			}
+			Batch.Textures.Add({LandscapeResources->GetSplatMap(), EShaderBindFlagBits::Pixel, LandscapeSplatTextureSlot});
+			return true;
+		}
 		Batch.Textures.Reserve(Material->Textures.Num());
 		for (int32 Index = 0; Index < Material->Textures.Num(); ++Index)
 		{
@@ -160,7 +178,7 @@ namespace
 				Texture = nullptr;
 			if (bUsesUberShader && Index == 1 && GetNormalEncoding(Texture) <= 0.5f)
 				Texture = nullptr;
-			Batch.Textures.Add({Texture, Stages});
+			Batch.Textures.Add({Texture, Stages, static_cast<uint32>(Index)});
 		}
 		// 파티클 스프라이트/트레일 셰이더는 항상 t0를 샘플링하므로 텍스처가 비어 있으면 흰 텍스처로 대체한다
 		if (!bUsesUberShader && (VFType == EVertexFactoryType::SpriteParticle || VFType == EVertexFactoryType::Trail))
@@ -170,7 +188,7 @@ namespace
 			{
 				UTexture2D* White = UAssetManager::GetAssetByPath<UTexture2D>("WhiteTexture");
 				if (Batch.Textures.IsEmpty())
-					Batch.Textures.Add({White, EShaderBindFlagBits::Pixel});
+					Batch.Textures.Add({White, EShaderBindFlagBits::Pixel, 0});
 				else
 					Batch.Textures[0].Texture = White;
 			}
@@ -192,7 +210,7 @@ namespace
 
 	// 그림자 배치에 Masked 알파 클립 값을 싣는다. Masked가 아니면 클립을 끈 값을 싣는다
 	// (b1을 항상 채워야 앞 드로우가 남긴 상수 버퍼를 읽지 않는다)
-	void ApplyShadowMask(FMeshDrawBatch& Batch, const UMaterial* Material)
+	void ApplyShadowMask(FMeshDrawBatch& Batch, const UMaterial* Material, const FVector& PreTranslation)
 	{
 		FShadowMaskParams Params{};
 		Batch.Textures.Reset();
@@ -203,9 +221,20 @@ namespace
 			Params.MaskClip = std::max(0.0f, Material->OpacityMaskClipValue);
 			Params.BaseAlpha = Material->BaseColor.W;
 			Params.bHasTexture = bHasTexture ? 1.0f : 0.0f;
-			Params.UVOffset = Material->UVScrollSpeed * EngineTimer::GetTotalTime();
-			Batch.Textures.Add({bHasTexture ? Color : nullptr, EShaderBindFlagBits::Pixel});
-			Batch.Sampler = Material->SamplerState;
+			const bool bLandscape = Batch.VertexFactory && Batch.VertexFactory->GetType() == EVertexFactoryType::Landscape;
+			if (bLandscape)
+			{
+				// 그림자 패스의 World에는 PreTranslation이 더해진다. 월드 기반 UV의 이동분만 되돌린다.
+				const auto* LandscapeVF = static_cast<const FLandscapeVertexFactory*>(Batch.VertexFactory);
+				const FVector4& Tiling = LandscapeVF->GetUVParams().TilingUVScaleBias;
+				Params.UVOffset = FVector2(-PreTranslation.X * Tiling.X, -PreTranslation.Y * Tiling.Y);
+			}
+			else
+			{
+				Params.UVOffset = Material->UVScrollSpeed * EngineTimer::GetTotalTime();
+			}
+			Batch.Textures.Add({bHasTexture ? Color : nullptr, EShaderBindFlagBits::Pixel, 0});
+			Batch.Sampler = bLandscape ? ESamplerState::LinearWrap : Material->SamplerState;
 			Batch.SamplerStages = EShaderBindFlagBits::Pixel;
 		}
 		std::memcpy(Batch.MaterialData.data(), &Params, sizeof(Params));
@@ -350,7 +379,7 @@ bool FMeshPassProcessor::Build(const FSceneView& View, const FRenderQueue& Queue
 			continue;
 		FMeshDrawBatch Batch;
 		if (!BuildBatch(Batch, GetPacketVertexFactory(Packet), Packet.Material, Pass, View,
-		                LightingModel, Packet.MaterialParamData, Packet.MaterialParamDataSize))
+		                LightingModel, Packet.MaterialParamData, Packet.MaterialParamDataSize, Packet.LandscapeResources))
 			return false;
 		if (!ApplyVertexFactory(Batch))
 			continue;
@@ -363,6 +392,7 @@ bool FMeshPassProcessor::Build(const FSceneView& View, const FRenderQueue& Queue
 		                          !Packet.Proxy || Packet.Proxy->bReceivesDecals,
 		                          Packet.Proxy ? Packet.Proxy->GetBounds() : ConservativeBounds, Packet.Proxy));
 		Batch.Items.Last().InstanceCount = Packet.InstanceCount;
+		Batch.Items.Last().LandscapeLOD = Packet.LandscapeLOD;
 
 		// 웨이트 히트맵: Forward 패스의 오브젝트 상수 빈 칸(ShadowFlags.y)에 본 번호 + 1을 싣는다
 		if (Pass == EMeshPassType::Forward && Packet.DebugWeightBone >= 0)
@@ -414,7 +444,7 @@ bool FMeshPassProcessor::Build(const TArray<FPrimitiveSceneProxy*>& ShadowMeshes
 				Batch.bBindViewConstants = true;
 				Batch.ObjectBindingSlot = 2;
 				Batch.ObjectStages = EShaderBindFlagBits::Vertex;
-				ApplyShadowMask(Batch, Packet.Material);
+				ApplyShadowMask(Batch, Packet.Material, PreTranslation);
 				Batch.Items.Add(MakeShadowItem(Proxy, Packet.StartIndex, Packet.IndexCount, PreTranslation));
 				Batch.Items.Last().InstanceCount = Packet.InstanceCount;
 				OutBatches.Add(std::move(Batch));
@@ -442,7 +472,7 @@ bool FMeshPassProcessor::Build(const TArray<FPrimitiveSceneProxy*>& ShadowMeshes
 		}
 		if (!ApplyVertexFactory(Batch))
 			continue;
-		ApplyShadowMask(Batch, nullptr);
+		ApplyShadowMask(Batch, nullptr, PreTranslation);
 		// 양면 섹션은 컬링을 끈 배치로 따로 모은다
 		FMeshDrawBatch TwoSidedBatch = Batch;
 		TwoSidedBatch.Pipeline.RasterizerState = ERasterizerState::SolidNone;
@@ -461,7 +491,7 @@ bool FMeshPassProcessor::Build(const TArray<FPrimitiveSceneProxy*>& ShadowMeshes
 			{
 				FMeshDrawBatch MaskedBatch = Section.Material->bTwoSided ? TwoSidedBatch : Batch;
 				MaskedBatch.Items.Reset();
-				ApplyShadowMask(MaskedBatch, Section.Material);
+				ApplyShadowMask(MaskedBatch, Section.Material, PreTranslation);
 				MaskedBatch.Items.Add(MakeShadowItem(Proxy, Section.StartIndex, Section.IndexCount, PreTranslation));
 				OutBatches.Add(std::move(MaskedBatch));
 				continue;

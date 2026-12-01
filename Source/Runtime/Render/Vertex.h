@@ -31,7 +31,7 @@ struct FLandscapeVertex
 	uint16 GridX = 0;              // 0   R16G16B16A16_UINT (POSITION)
 	uint16 GridY = 0;              // 2
 	uint16 Height = 32768;         // 4   하이트맵 원본 값
-	uint16 ComponentSizeQuads = 1; // 6   UV = 격자 번호 / 이 값
+	uint16 ComponentSizeQuads = 1; // 6   청크 격자 범위 (기존 12B 입력 형식 유지)
 	int8 NormalX = 0;              // 8   R8G8B8A8_SNORM (NORMAL)
 	int8 NormalY = 0;              // 9
 	int8 Padding[2] = {};          // 10
