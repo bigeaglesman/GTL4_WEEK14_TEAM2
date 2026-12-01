@@ -19,7 +19,8 @@ struct FLandscapeImportSettings
 	FRotator Rotation = FRotator(0.0f, 0.0f, 0.0f);
 	FVector Scale = FVector(100.0f, 100.0f, 100.0f);
 
-	int32 SectionSizeQuads = 63;
+	// 2의 거듭제곱이어야 LOD가 정점을 2^LOD 간격으로 건너뛸 때 경계에 정확히 떨어진다 (FLandscapeSharedBuffers)
+	int32 SectionSizeQuads = 64;
 	int32 SectionsPerComponent = 1;
 	int32 ComponentCountX = 8;
 	int32 ComponentCountY = 8;

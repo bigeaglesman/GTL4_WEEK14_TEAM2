@@ -30,6 +30,7 @@ public:
 	TDelegate<> OnRedo;
 	TDelegate<EFbxImportMode> OnImportFbx;
 	TDelegate<> OnPackageGame;
+	TDelegate<> OnBuildNavigation; // Build > Build Paths (Step 9-1, Unreal: Build > Build Paths)
 	TDelegate<const FString&> OnLevelLoaded;
 	TDelegate<ELevelEditorMode> OnEditorModeChanged;
 

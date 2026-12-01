@@ -5,8 +5,8 @@
 #include "Collision/Ray.h"
 #include "Engine/LandscapeSceneProxy.h"
 #include "Render/Material.h"
-#include "Render/RenderCommand.h"
 #include "Render/Vertex.h"
+#include "Engine/LandscapeSharedBuffers.h"
 #include "Engine/World.h"
 #include "Physics/BodySetup.h"
 #include "Physics/PhysScene.h"
@@ -34,62 +34,68 @@ namespace
 		return static_cast<int8>(std::lround(std::clamp(Value, -1.0f, 1.0f) * 127.0f));
 	}
 
-	// uint16 배열 <-> base64 문자열. 씬 JSON에 높이를 작게 담기 위해 쓴다 (숫자 배열로 쓰면 훨씬 커진다)
+	// 높이 배열을 씬 파일(JSON)에 한 줄 문자열로 넣기 위한 base64.
+	// JSON 숫자 배열로 쓰면 높이 하나가 평균 6바이트("32768,")라 1025^2 지형이 약 6MB가 되고, 파싱도 숫자마다 한다.
+	// base64는 2바이트당 약 2.7바이트라 같은 지형이 약 2.8MB이고 문자열 하나로 읽힌다.
 	constexpr char GBase64Chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-	FString EncodeHeights(const TArray<uint16>& Values)
+	FString EncodeBase64(const uint8* Data, size_t Size)
 	{
-		const uint8* Bytes = reinterpret_cast<const uint8*>(Values.GetData());
-		const size_t Size = static_cast<size_t>(Values.Num()) * sizeof(uint16);
 		FString Out;
 		Out.reserve((Size + 2) / 3 * 4);
 		for (size_t i = 0; i < Size; i += 3)
 		{
-			const uint32 B0 = Bytes[i];
-			const uint32 B1 = (i + 1 < Size) ? Bytes[i + 1] : 0;
-			const uint32 B2 = (i + 2 < Size) ? Bytes[i + 2] : 0;
+			const uint32 B0 = Data[i];
+			const uint32 B1 = i + 1 < Size ? Data[i + 1] : 0;
+			const uint32 B2 = i + 2 < Size ? Data[i + 2] : 0;
 			const uint32 Triple = (B0 << 16) | (B1 << 8) | B2;
-			Out.push_back(GBase64Chars[(Triple >> 18) & 63]);
-			Out.push_back(GBase64Chars[(Triple >> 12) & 63]);
-			Out.push_back(i + 1 < Size ? GBase64Chars[(Triple >> 6) & 63] : '=');
-			Out.push_back(i + 2 < Size ? GBase64Chars[Triple & 63] : '=');
+			Out.push_back(GBase64Chars[(Triple >> 18) & 0x3F]);
+			Out.push_back(GBase64Chars[(Triple >> 12) & 0x3F]);
+			Out.push_back(i + 1 < Size ? GBase64Chars[(Triple >> 6) & 0x3F] : '=');
+			Out.push_back(i + 2 < Size ? GBase64Chars[Triple & 0x3F] : '=');
 		}
 		return Out;
 	}
 
-	bool DecodeHeights(const FString& Text, int32 ExpectedCount, TArray<uint16>& OutValues)
+	// 형식이 틀리면 false. 패딩('=')은 끝에만 올 수 있다
+	bool DecodeBase64(const FString& In, TArray<uint8>& Out)
 	{
-		int32 Table[256];
-		for (int32& Entry : Table)
-			Entry = -1;
-		for (int32 i = 0; i < 64; ++i)
-			Table[static_cast<uint8>(GBase64Chars[i])] = i;
-
-		const size_t ExpectedBytes = static_cast<size_t>(ExpectedCount) * sizeof(uint16);
-		TArray<uint8> Bytes;
-		Bytes.Reserve(static_cast<int32>(Text.size() / 4 * 3));
-		uint32 Buffer = 0;
-		int32 Bits = 0;
-		for (const char Ch : Text)
+		auto Value = [](char C) -> int32
 		{
-			if (Ch == '=')
-				break;
-			const int32 Value = Table[static_cast<uint8>(Ch)];
-			if (Value < 0)
-				return false;
-			Buffer = (Buffer << 6) | static_cast<uint32>(Value);
-			Bits += 6;
-			if (Bits >= 8)
-			{
-				Bits -= 8;
-				Bytes.Add(static_cast<uint8>((Buffer >> Bits) & 0xFF));
-			}
-		}
-		if (static_cast<size_t>(Bytes.Num()) != ExpectedBytes)
-			return false;
+			if (C >= 'A' && C <= 'Z') return C - 'A';
+			if (C >= 'a' && C <= 'z') return C - 'a' + 26;
+			if (C >= '0' && C <= '9') return C - '0' + 52;
+			if (C == '+') return 62;
+			if (C == '/') return 63;
+			return -1;
+		};
 
-		OutValues.SetNum(ExpectedCount);
-		std::memcpy(OutValues.GetData(), Bytes.GetData(), ExpectedBytes);
+		Out.Empty();
+		if (In.size() % 4 != 0)
+			return false;
+		Out.Reserve(static_cast<int32>(In.size() / 4 * 3));
+		for (size_t i = 0; i < In.size(); i += 4)
+		{
+			const bool bPad2 = In[i + 2] == '=';
+			const bool bPad3 = In[i + 3] == '=';
+			if ((bPad2 && !bPad3) || ((bPad2 || bPad3) && i + 4 != In.size()))
+				return false;
+
+			const int32 V0 = Value(In[i]);
+			const int32 V1 = Value(In[i + 1]);
+			const int32 V2 = bPad2 ? 0 : Value(In[i + 2]);
+			const int32 V3 = bPad3 ? 0 : Value(In[i + 3]);
+			if (V0 < 0 || V1 < 0 || V2 < 0 || V3 < 0)
+				return false;
+
+			const uint32 Triple = (static_cast<uint32>(V0) << 18) | (static_cast<uint32>(V1) << 12) |
+			                      (static_cast<uint32>(V2) << 6) | static_cast<uint32>(V3);
+			Out.Add(static_cast<uint8>((Triple >> 16) & 0xFF));
+			if (!bPad2)
+				Out.Add(static_cast<uint8>((Triple >> 8) & 0xFF));
+			if (!bPad3)
+				Out.Add(static_cast<uint8>(Triple & 0xFF));
+		}
 		return true;
 	}
 }
@@ -98,6 +104,7 @@ ULandscapeComponent::ULandscapeComponent()
 {
 	// 움직이지 않는 지형. WorldStatic 채널이고 모두 막는다 (BlockAll 프리셋).
 	// 루트가 아닌 컴포넌트가 바디를 가지려면 Static이어야 한다 (PrimitiveComponent::CanHavePhysicsBody).
+	// 에디터 클릭 피킹은 이와 별개로 LineTraceComponentLocal로 한다.
 	SetUseDefaultCollision(false);
 	BodyInstance.SetCollisionProfileName(FName("BlockAll"));
 	BodyInstance.bSimulatePhysics = false;
@@ -233,33 +240,44 @@ void ULandscapeComponent::SetLandscapeMaterial(UMaterial* InMaterial)
 
 void ULandscapeComponent::Serialize(FStructuredArchive::FRecord Record)
 {
+	// SectionBaseX/Y, ComponentSizeQuads(UPROPERTY)와 Transform·충돌 설정은 부모가 "Properties"로 쓴다
 	Super::Serialize(Record);
 
 	FArchive& Ar = Record.GetUnderlyingArchive();
-	Record << SA_VALUE("LandscapeSectionBaseX", SectionBaseX)
-	       << SA_VALUE("LandscapeSectionBaseY", SectionBaseY)
-	       << SA_VALUE("LandscapeComponentSizeQuads", ComponentSizeQuads);
 
-	FString Encoded;
-	if (Ar.IsSaving())
-		Encoded = EncodeHeights(PaddedHeights);
-	Record << SA_VALUE("LandscapePaddedHeights", Encoded);
-
-	if (Ar.IsLoading())
+	// 높이: 리틀엔디안 uint16 배열을 base64 문자열 하나로. 이전 씬(필드 없음)은 빈 지형으로 읽힌다
+	if (TOptional<FStructuredArchive::FSlot> Slot = Record.TryEnterField("HeightData", true))
 	{
-		const int32 PadVerts = ComponentSizeQuads + 3;
-		if (ComponentSizeQuads > 0 && DecodeHeights(Encoded, PadVerts * PadVerts, PaddedHeights))
+		FString Encoded;
+		if (Ar.IsSaving())
+			Encoded = EncodeBase64(reinterpret_cast<const uint8*>(Heights.GetData()), sizeof(uint16) * static_cast<size_t>(Heights.Num()));
+		Slot.GetValue() << Encoded;
+
+		if (Ar.IsLoading())
 		{
-			BuildRenderData();
-		}
-		else
-		{
-			PaddedHeights.Empty();
-			Heights.Empty();
-			if (!Encoded.empty())
-				KRS_LOG(Warning, "Landscape 컴포넌트 높이 데이터를 읽지 못했다 (Q={}).", ComponentSizeQuads);
+			const int32 Verts = ComponentSizeQuads + 1;
+			const int32 Expected = Verts * Verts;
+			TArray<uint8> Bytes;
+			if (ComponentSizeQuads > 0 && DecodeBase64(Encoded, Bytes) && Bytes.Num() == Expected * static_cast<int32>(sizeof(uint16)))
+			{
+				Heights.SetNum(Expected);
+				std::memcpy(Heights.GetData(), Bytes.GetData(), static_cast<size_t>(Bytes.Num()));
+			}
+			else
+			{
+				if (!Encoded.empty())
+					KRS_LOG(Warning, "Landscape '{}': HeightData 크기가 맞지 않아 버린다 (Q={}, {} bytes)", GetName(), ComponentSizeQuads, Bytes.Num());
+				Heights.Empty();
+			}
+
+			// 정점은 이웃 높이가 필요하므로 여기서 만들지 않는다. 남아 있던 이전 정점은 비워서 프록시가 옛 모양을 그리지 않게 한다
+			RenderVertices.Empty();
+			LocalBounds = FBox(FVector(), FVector());
 		}
 	}
+
+	if (TOptional<FStructuredArchive::FSlot> Slot = Record.TryEnterField("LandscapeMaterial", true))
+		UMaterial::SerializeMaterialReference(Slot.GetValue(), LandscapeMaterial);
 }
 
 void ULandscapeComponent::InitHeights(int32 InSectionBaseX, int32 InSectionBaseY, int32 InComponentSizeQuads,
@@ -267,64 +285,35 @@ void ULandscapeComponent::InitHeights(int32 InSectionBaseX, int32 InSectionBaseY
 {
 	SectionBaseX = InSectionBaseX;
 	SectionBaseY = InSectionBaseY;
+	//한 컴포넌트의 한 변에 쿼드가 몇개인지
 	ComponentSizeQuads = InComponentSizeQuads;
 
+	// 자기 영역 (Q+1)^2 개를 복사한다. 이웃 조각과 경계 정점을 공유한다.
 	const int32 Verts = ComponentSizeQuads + 1;
-	const int32 PadVerts = Verts + 2;
-
-	// 전체 격자의 높이. 지형 바깥은 가장자리 기울기가 이어지도록 선형 외삽한다 (2*끝 - 안쪽).
-	// 이러면 중앙차분이 가장자리에서 한쪽 차분과 같은 값이 된다.
-	auto GlobalAt = [&](int32 gx, int32 gy) -> float
+	Heights.SetNum(Verts * Verts);
+	for (int32 ly = 0; ly < Verts; ++ly)
 	{
-		return static_cast<float>(GlobalHeights[gy * GlobalResolutionX + gx]);
-	};
-	auto PaddedAt = [&](int32 gx, int32 gy) -> uint16
-	{
-		const int32 cy = std::clamp(gy, 0, GlobalResolutionY - 1);
-		const int32 cx = std::clamp(gx, 0, GlobalResolutionX - 1);
-		float Value;
-		if (gx < 0 && GlobalResolutionX > 1)
-			Value = 2.0f * GlobalAt(0, cy) - GlobalAt(1, cy);
-		else if (gx >= GlobalResolutionX && GlobalResolutionX > 1)
-			Value = 2.0f * GlobalAt(GlobalResolutionX - 1, cy) - GlobalAt(GlobalResolutionX - 2, cy);
-		else if (gy < 0 && GlobalResolutionY > 1)
-			Value = 2.0f * GlobalAt(cx, 0) - GlobalAt(cx, 1);
-		else if (gy >= GlobalResolutionY && GlobalResolutionY > 1)
-			Value = 2.0f * GlobalAt(cx, GlobalResolutionY - 1) - GlobalAt(cx, GlobalResolutionY - 2);
-		else
-			Value = GlobalAt(cx, cy);
-		return static_cast<uint16>(std::clamp(std::lround(Value), 0L, 65535L));
-	};
+		for (int32 lx = 0; lx < Verts; ++lx)
+		{
+			Heights[ly * Verts + lx] = GlobalHeights[(SectionBaseY + ly) * GlobalResolutionX + (SectionBaseX + lx)];
+		}
+	}
 
-	// 둘레 한 줄을 더한 (Q+3)^2 개를 만든다. 이웃 조각과 경계 정점을 공유한다.
-	PaddedHeights.SetNum(PadVerts * PadVerts);
-	for (int32 py = 0; py < PadVerts; ++py)
-		for (int32 px = 0; px < PadVerts; ++px)
-			PaddedHeights[py * PadVerts + px] = PaddedAt(SectionBaseX + px - 1, SectionBaseY + py - 1);
-
-	BuildRenderData();
+	BuildRenderData(GlobalHeights, GlobalResolutionX, GlobalResolutionY);
 }
 
-void ULandscapeComponent::BuildRenderData()
+void ULandscapeComponent::BuildRenderData(const TArray<uint16>& GlobalHeights, int32 GlobalResolutionX, int32 GlobalResolutionY)
 {
 	const int32 Q = ComponentSizeQuads;
 	const int32 Verts = Q + 1;
-	const int32 PadVerts = Verts + 2;
-	if (Q <= 0 || PaddedHeights.Num() != PadVerts * PadVerts)
-		return;
 
-	// 자기 영역 (Q+1)^2 개는 PaddedHeights의 안쪽이다
-	Heights.SetNum(Verts * Verts);
-	for (int32 ly = 0; ly < Verts; ++ly)
-		for (int32 lx = 0; lx < Verts; ++lx)
-			Heights[ly * Verts + lx] = PaddedHeights[(ly + 1) * PadVerts + (lx + 1)];
-
-	auto PaddedHeightAt = [&](int32 lx, int32 ly)
+	// 전체 격자 좌표의 높이. 이웃 조각의 값도 여기서 읽는다.
+	auto GlobalHeightAt = [&](int32 gx, int32 gy)
 	{
-		return ToLocalHeight(PaddedHeights[(ly + 1) * PadVerts + (lx + 1)]);
+		return ToLocalHeight(GlobalHeights[gy * GlobalResolutionX + gx]);
 	};
 
-	TArray<FLandscapeVertex> Vertices;
+	TArray<FLandscapeVertex>& Vertices = RenderVertices;
 	Vertices.SetNum(Verts * Verts);
 
 	float MinZ = FLT_MAX;
@@ -334,15 +323,21 @@ void ULandscapeComponent::BuildRenderData()
 	{
 		for (int32 lx = 0; lx < Verts; ++lx)
 		{
+			const int32 gx = SectionBaseX + lx;
+			const int32 gy = SectionBaseY + ly;
 			const uint16 Height = Heights[ly * Verts + lx];
 			const float Z = ToLocalHeight(Height);
 			MinZ = (std::min)(MinZ, Z);
 			MaxZ = (std::max)(MaxZ, Z);
 
-			// 중앙차분: 양옆 이웃의 높이 차 / 두 이웃 사이 거리(2).
-			// 이웃은 PaddedHeights에 이미 들어 있다 (지형 가장자리는 외삽값이라 한쪽 차분과 같다).
-			const float DzDx = (PaddedHeightAt(lx + 1, ly) - PaddedHeightAt(lx - 1, ly)) * 0.5f;
-			const float DzDy = (PaddedHeightAt(lx, ly + 1) - PaddedHeightAt(lx, ly - 1)) * 0.5f;
+			// 중앙차분: 양옆 이웃의 높이 차 / 두 이웃 사이 거리.
+			// 지형 가장자리에서는 한쪽 이웃이 없으므로 거리가 1이 되어 전진·후진 차분이 된다.
+			const int32 Left = (std::max)(gx - 1, 0);
+			const int32 Right = (std::min)(gx + 1, GlobalResolutionX - 1);
+			const int32 Down = (std::max)(gy - 1, 0);
+			const int32 Up = (std::min)(gy + 1, GlobalResolutionY - 1);
+			const float DzDx = (GlobalHeightAt(Right, gy) - GlobalHeightAt(Left, gy)) / static_cast<float>((std::max)(Right - Left, 1));
+			const float DzDy = (GlobalHeightAt(gx, Up) - GlobalHeightAt(gx, Down)) / static_cast<float>((std::max)(Up - Down, 1));
 
 			// 높이장 z = f(x, y)의 법선은 (-df/dx, -df/dy, 1)을 정규화한 것이다. z는 셰이더가 복원한다.
 			const FVector Normal = FVector(-DzDx, -DzDy, 1.0f).Normalized();
@@ -357,36 +352,12 @@ void ULandscapeComponent::BuildRenderData()
 		}
 	}
 
-	// 쿼드마다 삼각형 2개. Cross(B - A, C - A)가 +Z를 향하는 순서가 앞면이다 (GeometryGenerator::CreatePlane과 같은 감기).
-	TArray<uint32> Indices;
-	Indices.Reserve(static_cast<uint32>(Q * Q * 6));
-	for (int32 y = 0; y < Q; ++y)
-	{
-		for (int32 x = 0; x < Q; ++x)
-		{
-			const uint32 V00 = static_cast<uint32>(y * Verts + x);
-			const uint32 V10 = V00 + 1;
-			const uint32 V01 = V00 + static_cast<uint32>(Verts);
-			const uint32 V11 = V01 + 1;
-
-			Indices.Add(V00);
-			Indices.Add(V10);
-			Indices.Add(V11);
-
-			Indices.Add(V00);
-			Indices.Add(V11);
-			Indices.Add(V01);
-		}
-	}
+	// 인덱스는 Q에만 의존하므로 여기서 만들지 않는다. 프록시가 FLandscapeSharedBuffers에서 LOD별로 받아 쓴다.
 
 	LocalBounds = FBox(FVector(0.0f, 0.0f, MinZ), FVector(static_cast<float>(Q), static_cast<float>(Q), MaxZ));
+	++RenderDataVersion;
 
-	VertexBuffer = RenderCommand::CreateStaticVertexBuffer(
-	    Vertices.GetData(), sizeof(FLandscapeVertex) * static_cast<uint32>(Vertices.Num()), sizeof(FLandscapeVertex));
-	IndexBuffer = RenderCommand::CreateStaticIndexBuffer(Indices.GetData(), static_cast<uint32>(Indices.Num()));
-	VertexFactory.Init(VertexBuffer.get(), IndexBuffer.get());
-
-	// 프록시가 새 버퍼로 섹션을 다시 만들고, 바뀐 Bounds로 컬링하게 한다
+	// 프록시가 바뀐 버전을 보고 정점 버퍼를 다시 올리고, 바뀐 Bounds로 컬링하게 한다
 	MarkRenderStateDirty();
 	OnTransformDirty();
 
@@ -399,6 +370,47 @@ FVector ULandscapeComponent::GetLocalPosition(int32 LocalX, int32 LocalY) const
 {
 	const int32 Verts = ComponentSizeQuads + 1;
 	return FVector(static_cast<float>(LocalX), static_cast<float>(LocalY), ToLocalHeight(Heights[LocalY * Verts + LocalX]));
+}
+
+void ULandscapeComponent::GetLOD0Mesh(TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const
+{
+	OutVertices.Empty();
+	OutIndices.Empty();
+	if (Heights.IsEmpty())
+		return;
+
+	const int32 Q = ComponentSizeQuads;
+	const int32 Verts = Q + 1;
+
+	OutVertices.Reserve(static_cast<uint32>(Verts * Verts));
+	for (int32 ly = 0; ly < Verts; ++ly)
+	{
+		for (int32 lx = 0; lx < Verts; ++lx)
+		{
+			OutVertices.Add(GetLocalPosition(lx, ly));
+		}
+	}
+
+	// Same triangle split and winding as BuildRenderData
+	OutIndices.Reserve(static_cast<uint32>(Q * Q * 6));
+	for (int32 y = 0; y < Q; ++y)
+	{
+		for (int32 x = 0; x < Q; ++x)
+		{
+			const uint32 V00 = static_cast<uint32>(y * Verts + x);
+			const uint32 V10 = V00 + 1;
+			const uint32 V01 = V00 + static_cast<uint32>(Verts);
+			const uint32 V11 = V01 + 1;
+
+			OutIndices.Add(V00);
+			OutIndices.Add(V10);
+			OutIndices.Add(V11);
+
+			OutIndices.Add(V00);
+			OutIndices.Add(V11);
+			OutIndices.Add(V01);
+		}
+	}
 }
 
 bool ULandscapeComponent::LineTraceComponentLocal(const FRay& LocalRay, float& OutT)

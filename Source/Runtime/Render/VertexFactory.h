@@ -7,9 +7,12 @@
 class FVertexBuffer;
 class FIndexBuffer;
 class FStructuredBuffer;
+class FConstantBuffer;
 
 inline constexpr uint32 BoneMatrixBufferSlot = 14; // GpuSkinCommon.hlsli의 t14
 inline constexpr uint32 ClothVertexBufferSlot = 15;
+inline constexpr uint32 LandscapeHeightBufferSlot = 16; // VF_Landscape.hlsli의 t16
+inline constexpr uint32 LandscapeMorphParamsSlot = 6;   // VF_Landscape.hlsli의 b6
 
 enum class EVertexFactoryType : uint8
 {
@@ -104,16 +107,25 @@ public:
 	EVertexFactoryType GetType() const override { return EVertexFactoryType::SpriteParticle; }
 };
 
-// 랜드스케이프 컴포넌트. FLandscapeVertex를 VF_Landscape.hlsli가 위치·노멀·UV로 펼친다
+// 랜드스케이프 컴포넌트. FLandscapeVertex를 VF_Landscape.hlsli가 위치·노멀·UV로 펼친다.
+// Geomorphing용으로 컴포넌트 높이 버퍼(t16)와 모핑 상수(b6)를 정점 셰이더에 같이 묶는다.
+// 두 버퍼는 프록시가 소유하고, 팩토리는 가리키기만 한다.
 class FLandscapeVertexFactory : public FVertexFactory
 {
 public:
-	void Init(FVertexBuffer* VB, FIndexBuffer* IB)
+	void Init(FVertexBuffer* VB, FIndexBuffer* IB, const FStructuredBuffer* Heights, FConstantBuffer* MorphParams)
 	{
 		VertexBuffer = VB;
 		IndexBuffer = IB;
+		HeightBuffer = Heights;
+		MorphParamsBuffer = MorphParams;
 	}
 	EVertexFactoryType GetType() const override { return EVertexFactoryType::Landscape; }
+	void Bind() const override;
+
+private:
+	const FStructuredBuffer* HeightBuffer = nullptr;
+	FConstantBuffer* MorphParamsBuffer = nullptr;
 };
 
 // 빔, 리본 공용. 정점이 이미 월드 좌표이고 인스턴싱하지 않는다
