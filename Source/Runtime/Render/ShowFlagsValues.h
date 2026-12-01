@@ -34,6 +34,7 @@ SHOWFLAG(LensFlares,         true,  true,  PostProcess, "Lighting",     "Lens Fl
 // ---------- Developer ----------
 SHOWFLAG(LandscapeWireframe,  false, false, Developer,   "Wireframe",    "Terrain Wireframe Overlay")
 SHOWFLAG(LandscapeLODColor,   false, false, Developer,   "StaticMesh",   "Terrain LOD Colors")
+SHOWFLAG(NavMeshOverlay, false, false, Developer, "NavMesh", "NavMesh Overlay")
 SHOWFLAG(CascadeBounds,      false, false, Developer,   "Cascade",      "Cascade Bounds")
 SHOWFLAG(ObjectUUID,         false, false, Developer,   "Pivot",        "Object UUID")
 SHOWFLAG(RootBone,           false, false, Developer,   "SkeletalMesh", "Root Bone")
