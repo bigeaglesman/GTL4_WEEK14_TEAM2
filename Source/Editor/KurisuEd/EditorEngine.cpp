@@ -1211,7 +1211,7 @@ void UEditorEngine::Tick(const float DeltaTime)
 						const bool bGameRelevant = Info.Category == EShowFlagCategory::PostProcess || Info.Category == EShowFlagCategory::Render ||
 						                           (Info.Category == EShowFlagCategory::Common && Info.Member != &FEngineShowFlags::Grid &&
 						                            Info.Member != &FEngineShowFlags::Bounds);
-						if (bGameRelevant)
+						if (bGameRelevant || Info.Member == &FEngineShowFlags::NavMeshOverlay)
 							ShowFlags.ShowFlags.Set(Info, S.ShowFlags.Get(Info));
 					}
 					ShowFlags.bCacheShadows = S.bCacheShadows;

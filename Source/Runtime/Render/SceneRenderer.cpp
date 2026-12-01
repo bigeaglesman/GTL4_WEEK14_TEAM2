@@ -24,6 +24,7 @@
 #include "Text/TextRenderer.h"
 #include "UObject/UObjectIterator.h"
 #include "Render/GPUStats.h"
+#include "Navigation/NavDebugDraw.h"
 
 #include <cmath>
 #include <algorithm>
@@ -1172,6 +1173,15 @@ bool FSceneRenderer::AddViewportPasses(FRenderGraphBuilder& Graph, FRenderer* Re
 	{
 		if (!Graph.AddRasterPass(MakeViewportPass("TerrainDebug", FinalColor, Depth),
 		    [this, Renderer, Options] { RenderLandscapeDebug(Renderer, Options); }))
+			return false;
+	}
+
+	if (Options.ShowFlags.NavMeshOverlay && !Options.ShowFlags.VisualizeWorldNormal &&
+	    !Options.ShowFlags.VisualizeSceneDepth && !Options.ShowFlags.VisualizeLightCulling &&
+	    !Options.ShowFlags.VisualizeCascades && !Options.ShowFlags.VisualizeDepthOfField)
+	{
+		if (!Graph.AddRasterPass(MakeViewportPass("NavMeshOverlay", FinalColor, Depth),
+		    [this, Renderer] { if (bCorePassSucceeded) NavDebugDraw::DrawOverlay(World, Renderer, View); }))
 			return false;
 	}
 
