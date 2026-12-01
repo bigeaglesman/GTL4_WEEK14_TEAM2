@@ -20,6 +20,7 @@ public:
 
 	// 현재 UISettings로 하이트맵을 임포트해 랜드스케이프를 만든다.
 	void ImportLandscape();
+	const FString& GetLastImportError() const { return LastImportError; }
 
 	// UISettings의 파일 경로·해상도로 하이트맵을 읽어 ImportLandscape_Data에 둔다 (UE FLandscapeEditorObject::ImportLandscape_Data).
 	// 패널이 파일이나 해상도를 바꿀 때 부른다. 실패하면 캐시를 비우고 false를 돌려준다.
@@ -38,6 +39,7 @@ private:
 	uint16 GetImportHeight(int32 X, int32 Y) const;
 
 	FLandscapeImportSettings UISettings;
+	FString LastImportError;
 	bool bNewLandscapePreviewVisible = false;
 
 	// 마지막으로 읽은 하이트맵 원본과 그 크기

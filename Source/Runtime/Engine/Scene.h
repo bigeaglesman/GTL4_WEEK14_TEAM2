@@ -21,6 +21,7 @@ public:
 	void RemovePrimitive(UPrimitiveComponent* Component);
 	// 모든 프록시를 한 번에 지운다. 액터를 통째로 지우기 전(ClearWorld)에 불러야 지워진 컴포넌트를 가리키는 프록시가 남지 않는다.
 	void RemoveAllPrimitives();
+	uint32 GetLandscapeChunkCount() const { return LandscapeChunkCount; }
 
 	void AddLight(ULightComponent* Component);
 	void RemoveLight(ULightComponent* Component);
@@ -75,6 +76,7 @@ public:
 	TArray<UDecalComponent*> Decals;
 
 private:
+	uint32 LandscapeChunkCount = 0;
 	void RecordShadowInvalidation(const FAABB& Bounds);
 	void InvalidateAllShadows();
 

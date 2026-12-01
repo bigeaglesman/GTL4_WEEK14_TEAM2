@@ -1,15 +1,16 @@
 #include "EnginePCH.h"
 #include "Editor/LandScape/EdModeLandscape.h"
-#include "Core/Misc/Paths.h"
+#include "Editor/LandScape/LandscapeFileFormatPng.h"
+#include "Editor/LandScape/LandscapeFileFormatRaw.h"
 #include "Core/EngineLog.h"
-#include "LandscapeFileFormatInterface.h"
-#include "LandscapeFileFormatPng.h"
-#include "LandscapeFileFormatRaw.h"
+#include "LandscapeSampleLoader.h"
 #include "Editor/KurisuEd/Editor.h"          
 #include "Editor/KurisuEd/EditorEngine.h"
 #include "GameFramework/Actor/LandscapeActor.h"
+#include "Landscape/LandscapeUVParams.h"
 #include "Math/Transform.h"
 #include "Render/LineBatcher.h"
+#include "Render/Material.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -175,7 +176,29 @@ void FEdModeLandscape::ImportLandscape()
 	UWorld* World = GEditor ? GEditor->GetEditorWorld() : nullptr;
 	if (!World)
 	{
-		KRS_LOG(Error, "랜드스케이프를 만들 에디터 월드가 없다.");
+		LastImportError = "랜드스케이프를 만들 에디터 월드가 없습니다.";
+		KRS_LOG(Error, "{}", LastImportError);
+		return;
+	}
+
+	if (!FLandscapeUVParams::AreTilingSettingsValid(Settings.TileWorldSize, Settings.TilingOffset))
+	{
+		LastImportError = "타일 월드 크기는 양수여야 하며, 크기·역수·UV 오프셋은 유한한 값이어야 합니다.";
+		KRS_LOG(Error, "{}", LastImportError);
+		return;
+	}
+	if (Settings.HasSplatMap() && Settings.Material &&
+	    (Settings.Material->MaterialDomain != EMaterialDomain::Surface ||
+	     Settings.Material->BlendMode != EMaterialBlendMode::Opaque))
+	{
+		LastImportError = "4레이어 지형에는 Surface/Opaque 머티리얼을 선택해 주세요.";
+		KRS_LOG(Error, "{}", LastImportError);
+		return;
+	}
+	FLandscapeSampleData Data;
+	if (!FLandscapeSampleLoader::Load(Settings, Data, LastImportError))
+	{
+		KRS_LOG(Error, "Landscape 샘플 로드 실패: {}", LastImportError);
 		return;
 	}
 
@@ -183,15 +206,28 @@ void FEdModeLandscape::ImportLandscape()
 	ALandscape* Landscape = World->SpawnActor<ALandscape>(NAME_None, &Transform);
 	if (!Landscape)
 	{
-		KRS_LOG(Error, "ALandscape 스폰 실패");
+		LastImportError = "ALandscape 생성에 실패했습니다.";
+		KRS_LOG(Error, "{}", LastImportError);
 		return;
 	}
-
-	Landscape->Import(LandscapeHeights,
-	                  Settings.SectionSizeQuads,
-	                  Settings.SectionsPerComponent,
-	                  Settings.ComponentCountX,
-	                  Settings.ComponentCountY);
-	//Landscape->SetLandscapeMaterial(Settings.Material);
-
+	if (!Landscape->SetUVSettings(Settings.TileWorldSize, Settings.TilingOffset))
+	{
+		LastImportError = "랜드스케이프 UV 설정 적용에 실패했습니다.";
+		Landscape->Destroy();
+		KRS_LOG(Error, "{}", LastImportError);
+		return;
+	}
+	if (!Landscape->ImportSampleData(std::move(Data), Settings.SectionSizeQuads, Settings.SectionsPerComponent,
+	                                 Settings.ComponentCountX, Settings.ComponentCountY))
+	{
+		LastImportError = "지형 생성에 실패했습니다. 청크 구성과 재질 리소스를 확인해 주세요.";
+		Landscape->Destroy();
+		KRS_LOG(Error, "{}", LastImportError);
+		return;
+	}
+	Landscape->SetLandscapeMaterial(Settings.Material);
+	KRS_LOG(Info, "Landscape 임포트 완료: {}x{}, {}개 청크, {}",
+	        Settings.HeightmapWidth, Settings.HeightmapHeight, Settings.GetTotalComponents(),
+	        Settings.HasSplatMap() ? "SplatMap + 4개 albedo/normal 레이어" :
+	        (Settings.Material ? "단일 머티리얼" : "기본 머티리얼"));
 }

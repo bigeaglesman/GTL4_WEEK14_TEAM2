@@ -2,6 +2,7 @@
 #include "Render/VertexFactory.h"
 #include "Render/Vertex.h"
 #include "Render/RenderCommand.h"
+#include "Render/Buffer.h"
 #include <cstddef>
 #include <iterator>
 
@@ -86,9 +87,45 @@ void FInstancedVertexFactory::Bind() const
 	RenderCommand::BindInstanceBuffer(InstanceBuffer);
 }
 
+FLandscapeVertexFactory::FLandscapeVertexFactory() = default;
+FLandscapeVertexFactory::~FLandscapeVertexFactory() = default;
+
+bool FLandscapeVertexFactory::Init(FVertexBuffer* VB, FIndexBuffer* IB, const FStructuredBuffer* Heights,
+                                 FConstantBuffer* MorphParams, const FLandscapeUVParams& Params)
+{
+	VertexBuffer = nullptr;
+	IndexBuffer = nullptr;
+	HeightBuffer = nullptr;
+	MorphParamsBuffer = nullptr;
+	if (!VB || !IB || !Heights || !MorphParams || !UpdateUVParams(Params))
+		return false;
+	VertexBuffer = VB;
+	IndexBuffer = IB;
+	HeightBuffer = Heights;
+	MorphParamsBuffer = MorphParams;
+	return true;
+}
+
+bool FLandscapeVertexFactory::UpdateUVParams(const FLandscapeUVParams& Params)
+{
+	if (!UVConstantBuffer || !UVConstantBuffer->GetBuffer())
+		UVConstantBuffer = RenderCommand::CreateConstantBuffer(sizeof(FLandscapeUVParams));
+	if (!UVConstantBuffer || !UVConstantBuffer->GetBuffer())
+	{
+		KRS_LOG(Error, "Landscape UV 상수 버퍼 생성 실패");
+		return false;
+	}
+	RenderCommand::UpdateBufferData(UVConstantBuffer.get(), &Params, sizeof(Params));
+	UVParams = Params;
+	return true;
+}
+
 void FLandscapeVertexFactory::Bind() const
 {
 	FVertexFactory::Bind();
+	RenderCommand::BindConstantBuffer(LandscapeUVBufferSlot, UVConstantBuffer.get(), EShaderBindFlagBits::Vertex);
+	// s0의 Wrap은 배치가 바인딩한다. 전체 지형 분포용 s1은 별도로 Clamp를 쓴다.
+	RenderCommand::BindSamplerState(LandscapeSplatSamplerSlot, ESamplerState::LinearClamp, EShaderBindFlagBits::Pixel);
 	RenderCommand::BindShaderResource(LandscapeHeightBufferSlot, HeightBuffer, EShaderBindFlagBits::Vertex);
 	RenderCommand::BindConstantBuffer(LandscapeMorphParamsSlot, MorphParamsBuffer, EShaderBindFlagBits::Vertex);
 }

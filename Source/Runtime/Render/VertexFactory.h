@@ -3,6 +3,7 @@
 #include <d3d11.h>
 #include <span>
 #include "Core/Types.h"
+#include "Landscape/LandscapeUVParams.h"
 
 class FVertexBuffer;
 class FIndexBuffer;
@@ -11,6 +12,8 @@ class FConstantBuffer;
 
 inline constexpr uint32 BoneMatrixBufferSlot = 14; // GpuSkinCommon.hlsli의 t14
 inline constexpr uint32 ClothVertexBufferSlot = 15;
+inline constexpr uint32 LandscapeUVBufferSlot = 4; // VF_Landscape.hlsli의 b4
+inline constexpr uint32 LandscapeSplatSamplerSlot = 1;
 inline constexpr uint32 LandscapeHeightBufferSlot = 16; // VF_Landscape.hlsli의 t16
 inline constexpr uint32 LandscapeMorphParamsSlot = 6;   // VF_Landscape.hlsli의 b6
 
@@ -113,17 +116,20 @@ public:
 class FLandscapeVertexFactory : public FVertexFactory
 {
 public:
-	void Init(FVertexBuffer* VB, FIndexBuffer* IB, const FStructuredBuffer* Heights, FConstantBuffer* MorphParams)
-	{
-		VertexBuffer = VB;
-		IndexBuffer = IB;
-		HeightBuffer = Heights;
-		MorphParamsBuffer = MorphParams;
-	}
-	EVertexFactoryType GetType() const override { return EVertexFactoryType::Landscape; }
+	FLandscapeVertexFactory();
+	~FLandscapeVertexFactory() override;
+	// UV와 Geomorphing 리소스를 함께 준비한다. 실패하면 IsValid()가 false인 상태로 둔다.
+	bool Init(FVertexBuffer* VB, FIndexBuffer* IB, const FStructuredBuffer* Heights,
+	          FConstantBuffer* MorphParams, const FLandscapeUVParams& Params);
+	bool UpdateUVParams(const FLandscapeUVParams& Params);
+	const FLandscapeUVParams& GetUVParams() const { return UVParams; }
 	void Bind() const override;
+	EVertexFactoryType GetType() const override { return EVertexFactoryType::Landscape; }
 
 private:
+	FLandscapeUVParams UVParams;
+	TUniquePtr<FConstantBuffer> UVConstantBuffer;
+
 	const FStructuredBuffer* HeightBuffer = nullptr;
 	FConstantBuffer* MorphParamsBuffer = nullptr;
 };

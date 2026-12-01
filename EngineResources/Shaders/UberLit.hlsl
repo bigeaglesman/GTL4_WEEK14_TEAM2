@@ -54,25 +54,36 @@ cbuffer MaterialParams : register(b2)
     float4 SpecularColorShininess; // rgb: 정반사 색상, w: 광택 지수
 };
 
+#if !VF_LANDSCAPE
 Texture2D ColorTexture : register(t0);
 Texture2D NormalTexture : register(t1);
+#endif
 
 SamplerState ColorSampler : register(s0);
+#if VF_LANDSCAPE
+// 지형 SplatMap은 Clamp로 조회한다. s0는 재질 반복용 Wrap이다.
+SamplerState LandscapeSplatSampler : register(s1);
+#endif
 
 struct VS_OUT
 {
     float4 Position : SV_POSITION;
     float4 Color : COLOR;
     float2 UV : TEXCOORD0;
+#if VF_LANDSCAPE
+    float2 SplatUV : TEXCOORD7;
+#endif
     float3 WorldNormal : TEXCOORD4;
     float4 WorldTangent : TEXCOORD5;
 #if LIGHTING_MODEL_GOURAUD
     float3 VertexDiffuse : TEXCOORD1;
     float3 VertexSpecular : TEXCOORD2;
     float3 WorldPosition : TEXCOORD3;
-#elif !VIEW_MODE_WORLD_NORMAL
+#elif !VIEW_MODE_WORLD_NORMAL || VF_LANDSCAPE
     float3 WorldPosition : TEXCOORD1;
+#if !VIEW_MODE_WORLD_NORMAL
     float ViewDepth : TEXCOORD2;
+#endif
 #endif
     float BoneWeight : TEXCOORD6;
 };
@@ -103,6 +114,10 @@ float3 DecodeMapNormal(float3 Sample, float Encoding)
     }
     return Sample * 2.0f - 1.0f;
 }
+
+#if VF_LANDSCAPE
+    #include "LandscapeLayers.hlsli"
+#endif
 
 // 조명과 World Normal 보기가 같은 노멀맵 해석 및 TBN 변환을 사용한다.
 float3 GetShadingNormal(VS_OUT Input)
@@ -373,7 +388,13 @@ VS_OUT Uber_VS(FVertexFactoryInput Input)
         Output.BoneWeight = Input.Color.r;
 #endif
     }
+#if VF_LANDSCAPE
+    // 지형은 전용 월드 타일 설정을 쓴다. 공통 머티리얼 변환을 두 UV에 섞지 않는다.
+    Output.UV = VF.UV;
+    Output.SplatUV = VF.SplatUV;
+#else
     Output.UV = VF.UV * UVTransform.zw + UVTransform.xy;
+#endif
 
     float3 N = VF.WorldNormal;
     Output.WorldNormal = N;
@@ -388,9 +409,11 @@ VS_OUT Uber_VS(FVertexFactoryInput Input)
         Output.VertexSpecular = Lit.Specular;
     }
     Output.WorldPosition = WorldPosition.xyz;
-#elif !VIEW_MODE_WORLD_NORMAL
+#elif !VIEW_MODE_WORLD_NORMAL || VF_LANDSCAPE
     Output.WorldPosition = WorldPosition.xyz;
+#if !VIEW_MODE_WORLD_NORMAL
     Output.ViewDepth = ViewPosition.x;
+#endif
 #endif
     return Output;
 }
@@ -398,7 +421,25 @@ VS_OUT Uber_VS(FVertexFactoryInput Input)
 FUberOutput Uber_PS(VS_OUT Input, bool bIsFrontFace : SV_IsFrontFace)
 {
     FUberOutput Output;
+#if VF_LANDSCAPE
+    const bool bLandscapeLayers = HasLandscapeLayers();
+    FLandscapeSurface LandscapeSurface;
+    LandscapeSurface.AlbedoLinear = float3(1, 1, 1);
+    LandscapeSurface.WorldNormal = float3(0, 0, 1);
+    float3 ShadingNormal;
+    // b5는 드로우 내 공통 값이다. UV 미분 계산은 clip과 픽셀별 분기 전에 수행한다.
+    if (bLandscapeLayers)
+    {
+        LandscapeSurface = EvaluateLandscapeSurface(Input);
+        ShadingNormal = LandscapeSurface.WorldNormal;
+    }
+    else
+    {
+        ShadingNormal = GetShadingNormal(Input);
+    }
+#else
     float3 ShadingNormal = GetShadingNormal(Input);
+#endif
     // 양면 머티리얼의 뒷면은 법선을 뒤집어 앞면처럼 조명한다
     if (!bIsFrontFace)
     {
@@ -442,6 +483,14 @@ FUberOutput Uber_PS(VS_OUT Input, bool bIsFrontFace : SV_IsFrontFace)
         return Output;
     }
     float4 SurfaceColor;
+#if VF_LANDSCAPE
+    if (bLandscapeLayers)
+    {
+        // 이미 선형 색상이므로 pow(2.2)를 재적용하지 않는다. Splat의 A는 가중치 전용이다.
+        SurfaceColor = float4(LandscapeSurface.AlbedoLinear, 1.0f);
+    }
+    else
+#endif
     if (SurfaceParams.z > 0.5f)
     {
         float4 TextureColor = ColorTexture.Sample(ColorSampler, Input.UV);

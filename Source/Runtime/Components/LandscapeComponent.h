@@ -1,11 +1,13 @@
 #pragma once
 #include "PrimitiveComponent.h"
 #include "Render/Vertex.h"
+#include "Landscape/LandscapeUVParams.h"
 #include "LandscapeComponent.generated.h"
 
 class UMaterial;
 class UBodySetup;
 class FPhysScene;
+class FLandscapeMaterialResources;
 namespace physx { class PxHeightField; }
 
 // 랜드스케이프의 한 조각. 자기 영역의 높이값과, 이것으로 만든 12B 압축 정점(CPU 사본)을 갖는다.
@@ -23,7 +25,9 @@ public:
 	// 노멀은 이웃 조각의 높이까지 보고 중앙차분으로 구하므로, 경계에서 조명이 끊기지 않는다.
 	// InSectionBaseX/Y: 전체 격자에서 이 조각이 시작하는 정점 위치.
 	void InitHeights(int32 InSectionBaseX, int32 InSectionBaseY, int32 InComponentSizeQuads,
-	                 const TArray<uint16>& GlobalHeights, int32 GlobalResolutionX, int32 GlobalResolutionY);
+	                 const TArray<uint16>& GlobalHeights, int32 InGlobalResolutionX, int32 InGlobalResolutionY);
+	bool SetUVSettings(const FVector2& InTileWorldSize, const FVector2& InTilingOffset);
+	FLandscapeUVParams BuildUVParams() const;
 
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	virtual FBox CalcLocalBounds() const override { return LocalBounds; }
@@ -36,6 +40,8 @@ public:
 	// 지정하지 않으면 DefaultMaterial
 	UMaterial* GetLandscapeMaterial() const;
 	void SetLandscapeMaterial(UMaterial* InMaterial);
+	void SetLandscapeResources(const TSharedPtr<const FLandscapeMaterialResources>& InResources);
+	const TSharedPtr<const FLandscapeMaterialResources>& GetLandscapeResources() const { return LandscapeResources; }
 
 	int32 GetSectionBaseX() const { return SectionBaseX; }
 	int32 GetSectionBaseY() const { return SectionBaseY; }
@@ -63,7 +69,7 @@ private:
 	bool BuildPhysicsHeightField(FPhysScene& Scene);
 	void ReleasePhysicsHeightField();
 
-	void BuildRenderData(const TArray<uint16>& GlobalHeights, int32 GlobalResolutionX, int32 GlobalResolutionY);
+	void BuildRenderData(const TArray<uint16>& GlobalHeights, int32 InGlobalResolutionX, int32 InGlobalResolutionY);
 	FVector GetLocalPosition(int32 LocalX, int32 LocalY) const;
 
 	// 전체 격자에서 이 조각이 시작하는 정점 위치와 한 변의 쿼드 수. UE의 ULandscapeComponent::SectionBaseX/Y, ComponentSizeQuads
@@ -73,6 +79,10 @@ private:
 	int32 SectionBaseY = 0;
 	UPROPERTY()
 	int32 ComponentSizeQuads = 0;
+	int32 GlobalResolutionX = 0;
+	int32 GlobalResolutionY = 0;
+	FVector2 TileWorldSize = FVector2(1000.0f, 1000.0f);
+	FVector2 TilingOffset;
 	// (Q+1)^2 개 원본 높이. 수천~수만 개라 리플렉션(JSON 숫자 배열) 대신 Serialize에서 base64 한 덩어리로 쓴다
 	TArray<uint16> Heights;
 	FBox LocalBounds{FVector(), FVector()};
@@ -84,6 +94,7 @@ private:
 
 	// 에셋이므로 참조만 한다
 	UMaterial* LandscapeMaterial = nullptr;
+	TSharedPtr<const FLandscapeMaterialResources> LandscapeResources;
 
 	// 충돌 형상 설명. 높이필드 하나만 담는다.
 	mutable UBodySetup* LandscapeBodySetup = nullptr;

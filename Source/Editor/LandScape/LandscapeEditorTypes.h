@@ -3,6 +3,9 @@
 #include "Core/EngineString.h"
 #include "Math/Rotator.h"
 #include "Math/Vector.h"
+#include "Math/Vector2.h"
+#include "Editor/LandScape/LandscapeLayerSource.h"
+#include "Landscape/LandscapeSampleData.h"
 
 class UMaterial;
 
@@ -13,7 +16,12 @@ struct FLandscapeImportSettings
 	FString HeightmapFilePath;
 	int32 HeightmapWidth = 2048;
 	int32 HeightmapHeight = 2048;
+	FString SplatMapFilePath;
+	FLandscapeLayerSource Layers[FLandscapeSampleData::LayerCount] = {
+		{"Grass"}, {"Dirt"}, {"Rock"}, {"Sand"}};
 	UMaterial* Material = nullptr;
+	FVector2 TileWorldSize = FVector2(1000.0f, 1000.0f);
+	FVector2 TilingOffset;
 
 	FVector Location = FVector(0.0f, 0.0f, 0.0f);
 	FRotator Rotation = FRotator(0.0f, 0.0f, 0.0f);
@@ -24,6 +32,8 @@ struct FLandscapeImportSettings
 	int32 SectionsPerComponent = 1;
 	int32 ComponentCountX = 8;
 	int32 ComponentCountY = 8;
+
+	bool HasSplatMap() const { return !SplatMapFilePath.empty(); }
 
 	int32 GetOverallResolutionX() const
 	{

@@ -89,6 +89,8 @@ private:
 	                   const FSceneRenderOptions& Options, const FScenePassCallbacks& Callbacks);
 	bool AddWorldNormalPass(FRenderGraphBuilder& Graph, FRenderer* Renderer, FSceneViewTargets& Targets,
 	                        const FSceneRenderOptions& Options);
+	void RecordLandscapeBaseDraws(const TArray<FMeshDrawBatch>& Batches);
+	void RenderLandscapeDebug(FRenderer* Renderer, const FSceneRenderOptions& Options);
 	bool BindForwardLighting(FRenderer* Renderer, const FSceneRenderOptions& Options, FTexture2D* ShadowMask);
 	void UnbindForwardLighting(FRenderer* Renderer);
 	bool IntersectSphereFrustum(const FVector4& PositionRadius, const FPlane (&Planes)[6]) const;
