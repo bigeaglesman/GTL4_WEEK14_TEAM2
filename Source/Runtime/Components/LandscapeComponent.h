@@ -39,13 +39,24 @@ public:
 	int32 GetComponentSizeQuads() const { return ComponentSizeQuads; }
 	const TArray<uint16>& GetHeights() const { return Heights; }
 
+	// 저장·로드·복제 모두 이 함수를 지난다. 배치 정보(SectionBase, Q)는 리플렉션이, 높이와 머티리얼은 여기서 직접 쓴다.
+	// 로드한 뒤에는 높이만 있고 정점(RenderVertices)은 비어 있다. 경계 노멀에 이웃 높이가 필요하므로,
+	// 정점은 모든 컴포넌트가 다 읽힌 뒤 ALandscape::RebuildFromComponents가 다시 만든다.
+	using Super::Serialize;
+	virtual void Serialize(FStructuredArchive::FRecord Record) override;
+
 private:
 	void BuildRenderData(const TArray<uint16>& GlobalHeights, int32 GlobalResolutionX, int32 GlobalResolutionY);
 	FVector GetLocalPosition(int32 LocalX, int32 LocalY) const;
 
+	// 전체 격자에서 이 조각이 시작하는 정점 위치와 한 변의 쿼드 수. UE의 ULandscapeComponent::SectionBaseX/Y, ComponentSizeQuads
+	UPROPERTY()
 	int32 SectionBaseX = 0;
+	UPROPERTY()
 	int32 SectionBaseY = 0;
+	UPROPERTY()
 	int32 ComponentSizeQuads = 0;
+	// (Q+1)^2 개 원본 높이. 수천~수만 개라 리플렉션(JSON 숫자 배열) 대신 Serialize에서 base64 한 덩어리로 쓴다
 	TArray<uint16> Heights;
 	FBox LocalBounds{FVector(), FVector()};
 
