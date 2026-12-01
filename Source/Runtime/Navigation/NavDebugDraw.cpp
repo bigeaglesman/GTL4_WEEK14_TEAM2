@@ -14,14 +14,13 @@
 
 namespace NavDebugDraw
 {
-	bool bShow = false;
 	int32 AgentIndex = 0;
 	TArray<FVector> PathWaypoints;
 	bool bPathPartial = false;
 
 	void DrawOverlay(const UWorld* World, FRenderer* Renderer, const FSceneView& View)
 	{
-		if (!bShow || !World || !Renderer)
+		if (!World || !Renderer)
 			return;
 		const FNavigationSystem* NavSys = World->GetNavigationSystem();
 		if (!NavSys || !NavSys->IsBuilt())
@@ -103,13 +102,13 @@ namespace NavDebugDraw
 		}
 	}
 
-	void Draw(const UWorld* World, FLineBatcher* Lines, const FVector& ViewLocation)
+	void Draw(const UWorld* World, FLineBatcher* Lines, const FVector& ViewLocation, bool bShowNavMesh)
 	{
 		if (Lines && PathWaypoints.Num() > 0)
 		{
 			DrawPath(Lines);
 		}
-		if (!bShow || !World || !Lines)
+		if (!bShowNavMesh || !World || !Lines)
 		{
 			return;
 		}

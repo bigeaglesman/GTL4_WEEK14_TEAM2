@@ -1176,7 +1176,7 @@ bool FSceneRenderer::AddViewportPasses(FRenderGraphBuilder& Graph, FRenderer* Re
 			return false;
 	}
 
-	if (NavDebugDraw::bShow && !Options.ShowFlags.VisualizeWorldNormal &&
+	if (Options.ShowFlags.NavMeshOverlay && !Options.ShowFlags.VisualizeWorldNormal &&
 	    !Options.ShowFlags.VisualizeSceneDepth && !Options.ShowFlags.VisualizeLightCulling &&
 	    !Options.ShowFlags.VisualizeCascades && !Options.ShowFlags.VisualizeDepthOfField)
 	{
