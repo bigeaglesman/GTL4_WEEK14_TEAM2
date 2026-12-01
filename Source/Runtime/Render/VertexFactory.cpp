@@ -85,3 +85,10 @@ void FInstancedVertexFactory::Bind() const
 	FVertexFactory::Bind();
 	RenderCommand::BindInstanceBuffer(InstanceBuffer);
 }
+
+void FLandscapeVertexFactory::Bind() const
+{
+	FVertexFactory::Bind();
+	RenderCommand::BindShaderResource(LandscapeHeightBufferSlot, HeightBuffer, EShaderBindFlagBits::Vertex);
+	RenderCommand::BindConstantBuffer(LandscapeMorphParamsSlot, MorphParamsBuffer, EShaderBindFlagBits::Vertex);
+}
