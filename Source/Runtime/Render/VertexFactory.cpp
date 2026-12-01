@@ -90,15 +90,20 @@ void FInstancedVertexFactory::Bind() const
 FLandscapeVertexFactory::FLandscapeVertexFactory() = default;
 FLandscapeVertexFactory::~FLandscapeVertexFactory() = default;
 
-void FLandscapeVertexFactory::Init(FVertexBuffer* VB, FIndexBuffer* IB, const FLandscapeUVParams& Params)
+bool FLandscapeVertexFactory::Init(FVertexBuffer* VB, FIndexBuffer* IB, const FStructuredBuffer* Heights,
+                                 FConstantBuffer* MorphParams, const FLandscapeUVParams& Params)
 {
 	VertexBuffer = nullptr;
 	IndexBuffer = nullptr;
-	if (UpdateUVParams(Params))
-	{
-		VertexBuffer = VB;
-		IndexBuffer = IB;
-	}
+	HeightBuffer = nullptr;
+	MorphParamsBuffer = nullptr;
+	if (!VB || !IB || !Heights || !MorphParams || !UpdateUVParams(Params))
+		return false;
+	VertexBuffer = VB;
+	IndexBuffer = IB;
+	HeightBuffer = Heights;
+	MorphParamsBuffer = MorphParams;
+	return true;
 }
 
 bool FLandscapeVertexFactory::UpdateUVParams(const FLandscapeUVParams& Params)
@@ -121,4 +126,6 @@ void FLandscapeVertexFactory::Bind() const
 	RenderCommand::BindConstantBuffer(LandscapeUVBufferSlot, UVConstantBuffer.get(), EShaderBindFlagBits::Vertex);
 	// s0의 Wrap은 배치가 바인딩한다. 전체 지형 분포용 s1은 별도로 Clamp를 쓴다.
 	RenderCommand::BindSamplerState(LandscapeSplatSamplerSlot, ESamplerState::LinearClamp, EShaderBindFlagBits::Pixel);
+	RenderCommand::BindShaderResource(LandscapeHeightBufferSlot, HeightBuffer, EShaderBindFlagBits::Vertex);
+	RenderCommand::BindConstantBuffer(LandscapeMorphParamsSlot, MorphParamsBuffer, EShaderBindFlagBits::Vertex);
 }

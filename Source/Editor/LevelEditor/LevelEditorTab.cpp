@@ -104,6 +104,12 @@ void FLevelEditorTab::DrawMenuBar()
 
 	if (EditorStyle::BeginMenuBarMenu("Build"))
 	{
+		// NavMesh for the editor world's terrain + static meshes; saved with the scene as <Scene>.navdata.
+		if (ImGui::MenuItem("Build Paths"))
+		{
+			OnBuildNavigation.Broadcast();
+		}
+		ImGui::Separator();
 		const bool bCanPackage = !IsPackaging || !IsPackaging();
 		if (ImGui::MenuItem("Package Game (Release)", nullptr, false, bCanPackage))
 		{

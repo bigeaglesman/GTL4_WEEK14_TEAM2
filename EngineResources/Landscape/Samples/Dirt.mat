@@ -1,0 +1,23 @@
+{
+    "MaterialDomain": "Surface",
+    "BlendMode": "Opaque",
+    "ShadingModel": "DefaultLit",
+    "BaseColor": {
+        "X": 1,
+        "Y": 1,
+        "Z": 1,
+        "W": 1
+    },
+    "SpecularColor": {
+        "X": 1,
+        "Y": 1,
+        "Z": 1
+    },
+    "Shininess": 32,
+    "FlipNormalY": false,
+    "SamplerState": "LinearWrap",
+    "Textures": [
+        "Engine/Landscape/Samples/Dirt_Albedo.png",
+        "Engine/Landscape/Samples/Dirt_Normal.png"
+    ]
+}

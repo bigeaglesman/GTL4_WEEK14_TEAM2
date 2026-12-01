@@ -50,6 +50,7 @@ bool FLandscapeMaterialResources::Initialize(const FLandscapeSampleData& Data)
 		Params.NormalEncoding.Component(Layer) = NormalFormat == DXGI_FORMAT_BC5_SNORM ? 3.0f :
 		                                        NormalFormat == DXGI_FORMAT_BC5_UNORM ? 2.0f : 1.0f;
 		Params.FlipNormalY.Component(Layer) = Data.FlipNormalY[Layer] ? 1.0f : 0.0f;
+		Params.BaseColors[Layer] = Data.LayerBaseColors[Layer];
 	}
 	auto NewBuffer = RenderCommand::CreateConstantBuffer(sizeof(Params));
 	if (!NewBuffer || !NewBuffer->GetBuffer())

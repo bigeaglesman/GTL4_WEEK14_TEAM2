@@ -243,10 +243,18 @@ function generate() {
         }
         writePng(`${name}_Albedo.png`, size, size, 8, 6, albedo);
         writePng(`${name}_Normal.png`, size, size, 8, 6, normal);
+        const material = {
+            MaterialDomain: 'Surface', BlendMode: 'Opaque', ShadingModel: 'DefaultLit',
+            BaseColor: { X: 1, Y: 1, Z: 1, W: 1 },
+            SpecularColor: { X: 1, Y: 1, Z: 1 }, Shininess: 32,
+            FlipNormalY: false, SamplerState: 'LinearWrap',
+            Textures: [`Engine/Landscape/Samples/${name}_Albedo.png`, `Engine/Landscape/Samples/${name}_Normal.png`],
+        };
+        fs.writeFileSync(path.join(output, `${name}.mat`), JSON.stringify(material, null, 4) + '\n');
     });
     createDiagnosticSamples(heights, heightSize);
     createPreview();
-    console.log(`Generated 10 default PNGs, 5 diagnostic PNGs, a 16bit RAW heightmap and Preview.png in ${output}`);
+    console.log(`Generated 4 layer materials, 10 default PNGs, 5 diagnostic PNGs, a 16bit RAW heightmap and Preview.png in ${output}`);
 }
 
 if (require.main === module) generate();

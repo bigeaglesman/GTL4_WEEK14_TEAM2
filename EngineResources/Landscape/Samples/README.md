@@ -14,6 +14,7 @@
 | `SplatMap.png` | 256×256, RGBA 8bit | R=Grass, G=Dirt, B=Rock, A=Sand |
 | `*_Albedo.png` 4장 | 128×128, RGBA 8bit | 반복 가능한 sRGB 색상 데이터 |
 | `*_Normal.png` 4장 | 128×128, RGBA 8bit | 반복 가능한 선형 탄젠트 공간 노멀맵 |
+| `Grass/Dirt/Rock/Sand.mat` | 머티리얼 에셋 4개 | 각 레이어의 albedo/normal을 참조하는 Surface/Opaque 머티리얼 |
 
 이미지의 열 증가 방향은 지형 로컬 +X, 행 증가 방향은 로컬 +Y이다. 상하 반전을 추가하지 않는다.
 SplatMap은 네 모서리의 단일 재질 영역과 중앙의 혼합 영역을 포함하며 모든 픽셀의 RGBA 합은 정확히 255다.
@@ -75,11 +76,19 @@ SplatMap은 선택 사항이다. 임포트 패널에서 경로를 비우거나 �
 | 없음 | 미지정 | 엔진의 `DefaultMaterial`로 렌더링 |
 | 지정 | 지정 또는 미지정 | RGBA 가중치로 4개 레이어를 혼합. 미지정이면 기본 머티리얼의 속성 사용 |
 
-SplatMap이 없으면 레이어 입력을 숨기고 기존에 입력한 albedo/normal 경로도 검증하거나 로드하지 않는다.
-높이맵과 청크 구성 검증은 그대로 수행한다. SplatMap을 지정한 경우에는 정상적인 RGBA PNG와 네 쌍의 albedo/normal이 모두 필요하며,
+SplatMap이 없으면 레이어 입력을 숨기고 레이어 머티리얼도 사용하지 않는다.
+높이맵과 청크 구성 검증은 그대로 수행한다. SplatMap을 지정한 경우에는 정상적인 RGBA PNG와 레이어별 Surface/Opaque 머티리얼을 사용하며,
 잘못된 파일 경로를 입력하면 오류로 처리한다. 경로가 비어 있을 때만 단일 머티리얼 모드로 생성한다.
 
-프리셋을 선택하고 임포트하면 텍스처 9장과 레이어 상수를 지형 전체가 공유하며 청크는 같은 리소스를 참조한다.
+레이어 입력은 텍스처 경로 대신 머티리얼 선택 슬롯이다. R/G/B/A에 머티리얼 에셋을 선택하거나 드래그한다.
+미지정 레이어는 `DefaultMaterial`을 사용한다. 선택한 머티리얼에서 Albedo(t0), Normal(t1), BaseColor, Normal Y 반전을 읽는다.
+Albedo가 없으면 흰 텍스처, Normal이 없으면 평면 노멀을 사용하므로 텍스처 없는 단색 머티리얼도 사용할 수 있다.
+준비되지 않은 텍스처와 sRGB 노멀은 오류로 처리한다. BaseColor는 선형 공간에서 레이어별로 곱한 뒤 가중합한다.
+레이어의 셰이더 자체를 각각 실행하지는 않는다. UV는 지형의 공통 월드 타일링을 사용하며,
+조명 모델, SpecularColor, Shininess, 샘플러 및 최종 색상 배율은 하단의 **공통 조명 머티리얼**을 사용한다.
+레이어별 UVScrollSpeed와 ShadingModel은 적용하지 않는다. 레이어 속성은 임포트 시 복사되므로 변경 후 다시 임포트한다.
+
+프리셋은 네 샘플 `.mat`를 선택한다. 임포트하면 텍스처 9장과 레이어 상수를 지형 전체가 공유하며 청크는 같은 리소스를 참조한다.
 4레이어 모드에서는 머티리얼을 비워서 기본 머티리얼을 사용하거나 Surface/Opaque 머티리얼을 선택한다.
 이 모드에서 다른 도메인·블렌드 모드는 임포트 오류로 표시한다. 선택한 머티리얼의 BaseColor와 조명 속성은 유지하고 텍스처는 샘플 데이터의 4개 레이어를 사용한다.
 
@@ -88,7 +97,7 @@ SplatMap이 없으면 레이어 입력을 숨기고 기존에 입력한 albedo/n
 | PS t0~t3 | Grass/Dirt/Rock/Sand albedo |
 | PS t4~t7 | Grass/Dirt/Rock/Sand normal |
 | PS t16 | RGBA SplatMap |
-| PS b5 | 레이어별 sRGB 변환 여부, 노멀 인코딩, Y 반전 (48바이트) |
+| PS b5 | 레이어별 sRGB 변환 여부, 노멀 인코딩, Y 반전, BaseColor 4개 (112바이트) |
 
 기존 Forward 조명의 t8~t15 영역을 보존한다. 텍스처 바인딩은 슬롯과 셰이더 단계별로 정리한다.
 레이어 데이터가 없는 기존 지형은 비활성 상수와 기존 t0/t1 단일 재질 경로를 사용한다.
@@ -112,7 +121,7 @@ Gouraud는 기존 정점 조명을 유지한다. World Normal 보기도 4레이�
 | `SplatMap_Zero.png` | SplatMap | RGBA가 모두 0이므로 지형 전체에 기본 레이어인 풀 표시 |
 | `SplatMap_Unnormalized.png` | SplatMap | 합이 다른 가중치를 정규화한 네 세로 띠 표시 |
 | `Heightmap_Flat.png` | 하이트맵 | 모든 값이 32768인 513×513 16bit PNG. 지형 로컬 높이가 모두 0 |
-| `Normal_Flat.png` | 네 레이어의 Normal 모두 | `(128,128,255)` 노멀. 재질의 요철을 제거하고 지형 자체 노멀과 비교 |
+| `Normal_Flat.png` | 선택한 네 레이어 머티리얼의 Normal 모두 | `(128,128,255)` 노멀. 재질의 요철을 제거하고 지형 자체 노멀과 비교 |
 | `Heightmap.r16` | 하이트맵 | 기본 PNG와 정확히 동일한 높이 배열. RAW 로딩 경로 확인 |
 
 `SplatMap_Unnormalized.png`의 띠별 값은 다음과 같다. 실제 RGBA 바이트를 그대로 적었다.

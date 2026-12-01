@@ -11,6 +11,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SceneManagement.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/LandscapeSceneProxy.h"
 #include "Render/PostProcess/DOFRenderer.h"
 #include "Render/PostProcess/HeightFogRenderer.h"
 #include "Render/PostProcess/CameraOverlayRenderer.h"
@@ -1451,6 +1452,27 @@ void FSceneRenderer::GatherRenderPackets(FScene& Scene, FSceneRenderData& Data,
 				const int32 FirstNew = RenderQueue.Num();
 
 				Proxy->GetDynamicMeshElements(RenderQueue, View);
+
+				// stat landscape: 랜드스케이프 팩토리를 쓴 패킷은 FLandscapeSceneProxy만 만든다
+				if (FirstNew < RenderQueue.Num())
+				{
+					const FVertexFactory* FirstFactory = GetPacketVertexFactory(RenderQueue[FirstNew]);
+					if (FirstFactory && FirstFactory->GetType() == EVertexFactoryType::Landscape)
+					{
+						const auto* LandscapeProxy = static_cast<const FLandscapeSceneProxy*>(Proxy);
+						++RenderStats.LandscapeSectionsRendered;
+						const int32 LOD = std::clamp(LandscapeProxy->GetLastRenderedLOD(), 0, FRenderStats::MaxLandscapeStatLODs - 1);
+						++RenderStats.LandscapeLODCounts[LOD];
+						for (int32 p = FirstNew; p < RenderQueue.Num(); ++p)
+						{
+							++RenderStats.LandscapeDrawCalls;
+							RenderStats.LandscapeTriangles += RenderQueue[p].IndexCount / 3;
+						}
+						// 렌더 상태의 섹션은 LOD 0 기준 인덱스 수를 들고 있다
+						for (int32 s = 0; s < Proxy->GetRenderState()->Sections.Num(); ++s)
+							RenderStats.LandscapeTrianglesAtLOD0 += Proxy->GetSection(s).IndexCount / 3;
+					}
+				}
 
 				// 반투명 스킨드 메시 등은 거리를 채우지 않으므로 프록시 중심까지의 거리로 먼 것부터 그리게 한다.
 				// 파티클처럼 패킷이 이미 거리를 넣었으면 그대로 둔다.
