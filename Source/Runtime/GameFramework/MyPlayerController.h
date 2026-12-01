@@ -26,10 +26,13 @@ public:
 private:
 	// 커서 아래 지형을 PhysX 라인트레이스로 찾아 그 자리에 클릭 마커를 띄운다
 	void PickUnderCursor();
-	void SpawnClickMarker(const FVector& Location, const FVector& Normal);
+	// Slot 하나당 마커 하나. 같은 슬롯에 다시 띄우면 이전 마커를 지운다
+	void SpawnClickMarker(int32 Slot, const FVector& Location, const FVector& Normal, const char* TexturePath);
+	void ClearClickMarkers();
 	void UpdateClickMarker(float DeltaTime);
 
 	float DefaultArmLength = -1.0f; // 커서 모드 밖의 스프링암 길이. 음수면 아직 못 읽음
-	class ADecalActor* ClickMarker = nullptr;
-	float ClickMarkerAge = 0.0f;
+	static constexpr int32 ClickMarkerSlotCount = 3;
+	class ADecalActor* ClickMarkers[ClickMarkerSlotCount] = {};
+	float ClickMarkerAges[ClickMarkerSlotCount] = {};
 };

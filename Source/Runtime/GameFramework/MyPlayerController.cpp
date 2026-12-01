@@ -17,6 +17,7 @@
 #include "Asset/AssetManager.h"
 #include "Collision/HitResult.h"
 #include "Engine/World.h"
+#include "Navigation/NavigationSystem.h"
 
 namespace
 {
@@ -130,20 +131,50 @@ void AMyPlayerController::PickUnderCursor()
 	if (!bHitGround)
 		return;
 
-	KRS_LOG(Info, "Pick: ({:.1f}, {:.1f}, {:.1f}) normal Z {:.2f}",
-	        Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Hit.ImpactPoint.Z, Hit.ImpactNormal.Z);
-	SpawnClickMarker(Hit.ImpactPoint, Hit.ImpactNormal);
+	// 클릭한 지점(ImpactPoint)을 내비메시 위의 가장 가까운 점으로 옮긴다. 근처에 내비메시가 없으면 갈 수 없는 곳이다.
+	// [테스트] 에이전트 번호는 0으로 고정한다. 캐릭터 크기에 맞는 번호를 구하는 건 나중에 한다.
+	constexpr int32 TestAgentIndex = 0;
+	FNavigationSystem* Nav = World->GetNavigationSystem();
+	FVector NavPoint;
+	const bool bOnNavMesh = Nav && Nav->IsBuilt() && Nav->ProjectPointToNavigation(Hit.ImpactPoint, NavPoint, TestAgentIndex);
+
+	KRS_LOG(Info, "Pick: ({:.1f}, {:.1f}, {:.1f}) -> NavMesh {} ({:.1f}, {:.1f}, {:.1f}){}",
+	        Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Hit.ImpactPoint.Z, bOnNavMesh ? "OK" : "FAIL",
+	        NavPoint.X, NavPoint.Y, NavPoint.Z, (Nav && Nav->IsBuilt()) ? "" : " (NavMesh not built)");
+
+	ClearClickMarkers();
+	if (bOnNavMesh)
+	{
+		SpawnClickMarker(0, Hit.ImpactPoint, Hit.ImpactNormal, "Engine/Icons/ClickMarker.png");    // 노랑: 클릭한 지점
+		SpawnClickMarker(1, NavPoint, Hit.ImpactNormal, "Engine/Icons/ClickMarkerNav.png");        // 파랑: 내비메시 위 지점
+	}
+	else
+	{
+		SpawnClickMarker(2, Hit.ImpactPoint, Hit.ImpactNormal, "Engine/Icons/ClickMarkerFail.png"); // 빨간 X: 갈 수 없음
+	}
 }
 
-void AMyPlayerController::SpawnClickMarker(const FVector& Location, const FVector& Normal)
+void AMyPlayerController::ClearClickMarkers()
+{
+	for (int32 Slot = 0; Slot < ClickMarkerSlotCount; ++Slot)
+	{
+		if (ClickMarkers[Slot])
+		{
+			ClickMarkers[Slot]->Destroy();
+			ClickMarkers[Slot] = nullptr;
+		}
+	}
+}
+
+void AMyPlayerController::SpawnClickMarker(int32 Slot, const FVector& Location, const FVector& Normal, const char* TexturePath)
 {
 	UWorld* World = GetWorld();
-	if (!World)
+	if (!World || Slot < 0 || Slot >= ClickMarkerSlotCount)
 		return;
-	if (ClickMarker)
+	if (ClickMarkers[Slot])
 	{
-		ClickMarker->Destroy();
-		ClickMarker = nullptr;
+		ClickMarkers[Slot]->Destroy();
+		ClickMarkers[Slot] = nullptr;
 	}
 
 	// 마커는 지형에만 그린다. 이 월드에서 지형(랜드스케이프)이 아닌 모든 컴포넌트는 데칼을 받지 않게 한다.
@@ -181,34 +212,37 @@ void AMyPlayerController::SpawnClickMarker(const FVector& Location, const FVecto
 		return;
 
 	UDecalComponent* Decal = Actor->GetDecalComponent();
-	Decal->SetDecalTexture(UAssetManager::Get().LoadTexture("Engine/Icons/ClickMarker.png"));
+	Decal->SetDecalTexture(UAssetManager::Get().LoadTexture(TexturePath));
 	Decal->SetExtent(FVector(ClickMarkerDepth, ClickMarkerStartHalfSize, ClickMarkerStartHalfSize));
 	Decal->SetFadeTimes(0.0f, 0.08f, ClickMarkerLife - 0.08f - 0.25f, 0.25f);
 	Decal->SetPerspective(false);
 	Decal->SetAdditive(false);
 
-	ClickMarker = Actor;
-	ClickMarkerAge = 0.0f;
+	ClickMarkers[Slot] = Actor;
+	ClickMarkerAges[Slot] = 0.0f;
 }
 
 void AMyPlayerController::UpdateClickMarker(float DeltaTime)
 {
-	if (!ClickMarker)
-		return;
-
-	ClickMarkerAge += DeltaTime;
-	if (ClickMarkerAge >= ClickMarkerLife)
+	for (int32 Slot = 0; Slot < ClickMarkerSlotCount; ++Slot)
 	{
-		ClickMarker->Destroy();
-		ClickMarker = nullptr;
-		return;
-	}
+		if (!ClickMarkers[Slot])
+			continue;
 
-	// 화살표가 바깥에서 중심으로 빠르게 모였다가 멈춘다 (데칼 투영 범위를 줄여 화살표를 안으로 움직인다)
-	const float Gather = FMath::Clamp(ClickMarkerAge / ClickMarkerGatherTime, 0.0f, 1.0f);
-	const float Eased = 1.0f - (1.0f - Gather) * (1.0f - Gather);
-	const float HalfSize = ClickMarkerStartHalfSize + (ClickMarkerEndHalfSize - ClickMarkerStartHalfSize) * Eased;
-	ClickMarker->GetDecalComponent()->SetExtent(FVector(ClickMarkerDepth, HalfSize, HalfSize));
+		ClickMarkerAges[Slot] += DeltaTime;
+		if (ClickMarkerAges[Slot] >= ClickMarkerLife)
+		{
+			ClickMarkers[Slot]->Destroy();
+			ClickMarkers[Slot] = nullptr;
+			continue;
+		}
+
+		// 마커가 바깥에서 중심으로 빠르게 모였다가 멈춘다 (데칼 투영 범위를 줄여 안으로 움직인다)
+		const float Gather = FMath::Clamp(ClickMarkerAges[Slot] / ClickMarkerGatherTime, 0.0f, 1.0f);
+		const float Eased = 1.0f - (1.0f - Gather) * (1.0f - Gather);
+		const float HalfSize = ClickMarkerStartHalfSize + (ClickMarkerEndHalfSize - ClickMarkerStartHalfSize) * Eased;
+		ClickMarkers[Slot]->GetDecalComponent()->SetExtent(FVector(ClickMarkerDepth, HalfSize, HalfSize));
+	}
 }
 
 UCameraModifier_Photo* AMyPlayerController::GetPhotoModifier(bool bCreate)
