@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameFramework/PlayerController.h"
+#include "Navigation/NavigationPath.h"
 #include "MyPlayerController.generated.h"
 
 UCLASS()
@@ -30,6 +31,13 @@ private:
 	void SpawnClickMarker(int32 Slot, const FVector& Location, const FVector& Normal, const char* TexturePath);
 	void ClearClickMarkers();
 	void UpdateClickMarker(float DeltaTime);
+
+	// 클릭 이동 경로. FindPath가 준 경로를 이동이 끝날 때까지 들고 있는다
+	FNavigationPath CurrentPath;
+	int32 PathIndex = 0; // 지금 향하는 경로 점의 번호. 0번은 시작점이라 이동은 1번부터 한다
+	void ClearPath();
+	// 매 틱 경로의 다음 점 쪽으로 이동 입력을 넣고, 가까워지면 다음 점으로 넘어간다. 커서 모드(F9)에서만 한다.
+	void UpdatePathFollowing(float DeltaTime);
 
 	float DefaultArmLength = -1.0f; // 커서 모드 밖의 스프링암 길이. 음수면 아직 못 읽음
 	static constexpr int32 ClickMarkerSlotCount = 3;

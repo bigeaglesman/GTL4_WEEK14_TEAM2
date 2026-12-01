@@ -24,6 +24,7 @@ namespace
 	constexpr float PhotoZoomSpeedMm = 40.0f; // Z/X를 누르고 있을 때 초당 렌즈 길이 변화
 	constexpr float WheelNotch = 120.0f;      // WM_MOUSEWHEEL 한 칸
 	constexpr float FixedViewTurnSpeed = 90.0f; // [임시] 방향키로 시점을 돌리는 속도(도/초)
+	constexpr float PathAcceptanceRadius = 50.0f; // 경로 점에 이 거리(수평, cm) 안으로 오면 도착으로 본다
 	constexpr float ArmLengthBlendSpeed = 6.0f; // 쿼터뷰와 원래 거리 사이를 오가는 속도(초당 비율)
 
 	// 클릭 마커: 화살표 네 개가 바깥에서 중심으로 모인 뒤 사라진다
@@ -38,6 +39,7 @@ void AMyPlayerController::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	UpdateClickMarker(DeltaTime);
+	UpdatePathFollowing(DeltaTime);
 
 	if (!IsPhotoModeActive()) return;
 	const float Zoom = static_cast<float>(IsKeyDown(static_cast<int32>(EKeyCode::X))) -
@@ -143,8 +145,23 @@ void AMyPlayerController::PickUnderCursor()
 	        NavPoint.X, NavPoint.Y, NavPoint.Z, (Nav && Nav->IsBuilt()) ? "" : " (NavMesh not built)");
 
 	ClearClickMarkers();
+	// 새 클릭은 이전 경로를 취소한다. 길을 찾으면 아래에서 새로 보관한다.
+	ClearPath();
 	if (bOnNavMesh)
 	{
+		// 캐릭터 위치에서 목적지까지의 경로 점을 받아 보관한다. Success와 PartialPath만 경로 점이 채워진다.
+		TArray<FVector> Waypoints;
+		const FVector StartLocation = GetPawn() ? GetPawn()->GetActorLocation() : Hit.ImpactPoint;
+		const ENavPathResult PathResult = Nav->FindPath(StartLocation, NavPoint, Waypoints, TestAgentIndex);
+		KRS_LOG(Info, "FindPath: {} ({} waypoints)", NavPathResultToString(PathResult), Waypoints.Num());
+		if (PathResult == ENavPathResult::Success || PathResult == ENavPathResult::PartialPath)
+		{
+			CurrentPath.PathPoints = Waypoints;
+			CurrentPath.GoalLocation = NavPoint;
+			CurrentPath.bIsPartial = (PathResult == ENavPathResult::PartialPath);
+			PathIndex = 1; // [0]은 시작점을 내비메시에 옮긴 점이라 건너뛴다
+		}
+
 		SpawnClickMarker(0, Hit.ImpactPoint, Hit.ImpactNormal, "Engine/Icons/ClickMarker.png");    // 노랑: 클릭한 지점
 		SpawnClickMarker(1, NavPoint, Hit.ImpactNormal, "Engine/Icons/ClickMarkerNav.png");        // 파랑: 내비메시 위 지점
 	}
@@ -152,6 +169,50 @@ void AMyPlayerController::PickUnderCursor()
 	{
 		SpawnClickMarker(2, Hit.ImpactPoint, Hit.ImpactNormal, "Engine/Icons/ClickMarkerFail.png"); // 빨간 X: 갈 수 없음
 	}
+}
+
+void AMyPlayerController::ClearPath()
+{
+	CurrentPath.Reset();
+	PathIndex = 0;
+}
+
+void AMyPlayerController::UpdatePathFollowing(float DeltaTime)
+{
+	// 경로 이동은 커서 모드(F9)에서만 한다. 모드를 끄면 진행 중인 경로를 취소한다.
+	if (!bShowMouseCursor)
+	{
+		if (CurrentPath.IsValid())
+			ClearPath();
+		return;
+	}
+	APawn* ControlledPawn = GetPawn();
+	if (!ControlledPawn || !CurrentPath.IsValid())
+		return;
+
+	// 현재 점에 충분히 가까우면 다음 점으로 넘어간다. 한 틱에 여러 점이 가까우면 연달아 넘어간다.
+	// 도착 판정은 수평(XY) 거리만 쓴다. 경로 점은 내비메시 표면 위라 캡슐 중심과 높이가 다르다.
+	const FVector Location = ControlledPawn->GetActorLocation();
+	FVector ToTarget;
+	float Distance = 0.0f;
+	while (PathIndex < CurrentPath.PathPoints.Num())
+	{
+		ToTarget = CurrentPath.PathPoints[PathIndex] - Location;
+		ToTarget.Z = 0.0f;
+		Distance = ToTarget.Size();
+		if (Distance > PathAcceptanceRadius)
+			break;
+		++PathIndex;
+	}
+
+	if (PathIndex >= CurrentPath.PathPoints.Num())
+	{
+		KRS_LOG(Info, "Path following: arrived{}", CurrentPath.bIsPartial ? " (partial path)" : "");
+		ClearPath();
+		return;
+	}
+
+	ControlledPawn->AddMovementInput(ToTarget / Distance, 1.0f);
 }
 
 void AMyPlayerController::ClearClickMarkers()
