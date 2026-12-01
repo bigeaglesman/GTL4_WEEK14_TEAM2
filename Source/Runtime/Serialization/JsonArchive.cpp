@@ -14,6 +14,7 @@
 #include "Asset/AssetManager.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Navigation/NavWorldSource.h"
 
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
@@ -92,6 +93,10 @@ bool FJsonArchive::SaveWorld(UWorld* World, const FString& Path)
 			KRS_LOG(Error, "[Physics] Failed to save mesh collision asset.");
 			return false;
 		}
+	// Step 9-1: write <Scene>.navdata first; it records the file name + hash on the NavMesh actor,
+	// which the JSON below then saves.
+	NavWorldSource::SaveForWorld(*World, Path);
+
 	TArray<uint8> Bytes;
 	if (!SaveWorldToBytes(World, Bytes))
 		return false;
@@ -121,7 +126,13 @@ bool FJsonArchive::LoadWorld(UWorld* World, const FString& Path)
 	if (File.fail())
 		return false;
 
-	return LoadWorldFromBytes(World, Bytes);
+	if (!LoadWorldFromBytes(World, Bytes))
+		return false;
+
+	// Step 9-1: every path-based load (editor open, LoadMap/OpenLevel, standalone startup map) restores the
+	// baked NavMesh here. LoadWorldFromBytes alone has no scene path, so it cannot find the .navdata.
+	NavWorldSource::LoadForWorld(*World, Path);
+	return true;
 }
 
 // namespace

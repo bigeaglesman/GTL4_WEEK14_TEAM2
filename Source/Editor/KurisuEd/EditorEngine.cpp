@@ -17,6 +17,7 @@
 #include "Engine/Level.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "Navigation/NavWorldSource.h"
 
 #include "Render/Renderer.h"
 #include "Render/SceneRenderer.h"
@@ -315,6 +316,18 @@ void UEditorEngine::InitLevelEditorTab()
 	                                { FEditorFileUtils::ImportFbx(Mode); });
 	LevelEditorTab->OnPackageGame.Add([this]()
 	                                  { Packager.Start("Release"); });
+	// Step 9-1: NavMesh is baked in the editor world only. PIE got a copy at start, so a rebuild there would
+	// be lost on Stop; ask to stop first (Unreal also builds paths from the editor level).
+	LevelEditorTab->OnBuildNavigation.Add([this]()
+	                                      {
+		if (IsPlaying())
+		{
+			KRS_LOG(Warning, "Cannot build paths during PIE. Stop the play session first.");
+			return;
+		}
+		if (EditorWorld && NavWorldSource::BuildForWorld(*EditorWorld))
+			UndoHistory.MarkDirty(); // Unsaved NavMesh: ask to save like any other level change
+	});
 	LevelEditorTab->SetIsPackagingQuery([this]()
 	                                    { return Packager.IsRunning(); });
 

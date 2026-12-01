@@ -239,6 +239,8 @@ bool FNavigationSystem::BuildNavigation(
 		// Recast (poly mesh, detail mesh) is freed here; Detour keeps its own copy of the tile.
 	}
 
+	// Step 9-1: saved in the .navdata header; a level load compares it with the loaded world's inputs.
+	InputHash = ComputeInputHash(TerrainLOD0, StaticMeshes, Agents);
 	bIsBuilt = true;
 	return true;
 }
@@ -494,4 +496,5 @@ void FNavigationSystem::Unload()
 	}
 	NavMeshes.Empty();
 	bIsBuilt = false;
+	InputHash = 0;
 }

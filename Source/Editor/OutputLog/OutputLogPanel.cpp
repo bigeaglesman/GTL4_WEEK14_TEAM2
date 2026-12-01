@@ -914,8 +914,8 @@ void FOutputLogPanel::RegisterCommands()
 			FLog::Log(ELogVerbosity::Info, "r.Skinning.ForceUpdate = {}", bOn ? 1 : 0);
 			return true; });
 
-	// Navigation: build the NavMesh from the landscape in the PIE world (if running) or the editor world.
-	// Temporary trigger until level load builds it (Step 9). Result goes to the log.
+	// Navigation: NAV BUILD = Build > Build Paths (editor world only; save the scene to write <Scene>.navdata).
+	// Level load / PIE / OpenLevel restore the saved NavMesh without building (Step 9-1). Result goes to the log.
 	// NAV SHOW [0|1] [AgentIndex]: wireframe of GetNavMeshDebugData in the level viewport (Step 4).
 	// NAV PROJECT X Y Z [AgentIndex]: ProjectPointToNavigation on the current world's NavMesh (Step 5).
 	// NAV PATH X0 Y0 Z0 X1 Y1 Z1 [AgentIndex] | NAV PATH CLEAR: FindPath, drawn as a polyline (Step 6).
@@ -988,43 +988,22 @@ void FOutputLogPanel::RegisterCommands()
 				return true;
 			}
 			if (Args.Num() != 2 || !EqualsIgnoreCase(Args[1], "BUILD")) return false;
+			// Step 9-1: same as Build > Build Paths, editor world only. During PIE the game world keeps the
+			// NavMesh it copied at start; a build there would be thrown away on Stop.
 			FWorldContext* PIEContext = GEngine ? GEngine->GetWorldContextFromType(EWorldType::PIE) : nullptr;
-			UWorld* World = (PIEContext && PIEContext->World()) ? PIEContext->World() : (GEngine ? GEngine->GetEditorWorld() : nullptr);
-			FNavigationSystem* NavSys = World ? World->GetNavigationSystem() : nullptr;
-			if (!NavSys)
+			if (PIEContext && PIEContext->World())
+			{
+				FLog::Log(ELogVerbosity::Warning, "NAV BUILD: editor only. Stop PIE first.");
+				return true;
+			}
+			UWorld* World = GEngine ? GEngine->GetEditorWorld() : nullptr;
+			if (!World)
 			{
 				FLog::Log(ELogVerbosity::Warning, "NAV BUILD: no world");
 				return true;
 			}
-
-			FNavSourceMesh Terrain;
-			const int32 NumComponents = NavWorldSource::CollectLandscape(*World, Terrain);
-			TArray<FNavStaticMeshInstance> StaticMeshes;
-			const int32 NumMeshes = NavWorldSource::CollectStaticMeshes(*World, StaticMeshes);
-			FLog::Log(ELogVerbosity::Info, "NAV BUILD: {} landscape components, {} vertices, {} static meshes ({} world)",
-			          NumComponents, Terrain.Vertices.Num(), NumMeshes, World->IsGameWorld() ? "PIE" : "Editor");
-
-			// Two body types, registered small -> large (FindBestAgentIndex falls back to the last one).
-			TArray<FNavAgentConfig> Agents;
-			FNavAgentConfig Human;
-			Human.Name = "Human"; // r=34, h=144 (defaults)
-			Agents.Add(Human);
-			FNavAgentConfig Giant;
-			Giant.Name = "Giant";
-			Giant.AgentRadius = 80.0f;
-			Giant.AgentHeight = 300.0f;
-			Agents.Add(Giant);
-
-			const bool bOk = NavSys->BuildNavigation(Terrain, StaticMeshes, Agents);
-			FLog::Log(bOk ? ELogVerbosity::Info : ELogVerbosity::Error, "NAV BUILD: {}", bOk ? "done" : "failed");
-			for (int32 i = 0; bOk && i < Agents.Num(); ++i)
-			{
-				FNavDebugMesh Debug;
-				NavSys->GetNavMeshDebugData(Debug, i);
-				FLog::Log(ELogVerbosity::Info, "NAV BUILD: agent {} '{}' (r={:.0f}, h={:.0f}): {} surface triangles, {} boundary edges (NAV SHOW 1 {} to view)",
-				          i, Agents[i].Name.ToString(), Agents[i].AgentRadius, Agents[i].AgentHeight,
-				          Debug.TriangleIndices.Num() / 3, Debug.EdgeIndices.Num() / 2, i);
-			}
+			// Agents come from the level's NavMesh actor (placed with Human/Giant if missing); logs per agent.
+			NavWorldSource::BuildForWorld(*World);
 			return true; });
 
 	Add("p.LogBursts", "p.LogBursts [0|1]", [](const TArray<FString>& Args, const FString&)

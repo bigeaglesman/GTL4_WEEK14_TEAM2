@@ -150,7 +150,7 @@ public:
 	// 이 월드가 소유한 물리 씬. Editor/Preview에도 존재하지만 Game/PIE만 시뮬레이션한다.
 	FPhysScene* GetPhysicsScene() const { return PhysicsScene.get(); }
 	// NavMesh / pathfinding owned by this world (UE: UWorld::NavigationSystem). Created empty in Init;
-	// call BuildNavigation once the terrain is ready. Unloaded in ClearWorld, freed with the world.
+	// filled by FJsonArchive::LoadWorld (<Scene>.navdata) or the editor Build Paths. Unloaded in ClearWorld, freed with the world.
 	FNavigationSystem* GetNavigationSystem() const { return NavigationSystem.get(); }
 	FTickTaskManager& GetTickTaskManager() { return TickTaskManager; }
 	FCoroutineScheduler& GetCoroutineScheduler() { return CoroutineScheduler; }
@@ -210,7 +210,8 @@ private:
 	// 다른 월드 멤버보다 나중에 파괴되도록 먼저 선언한다.
 	TUniquePtr<FPhysScene> PhysicsScene;
 	TUniquePtr<FClothScene> ClothScene;
-	// Not a UPROPERTY: PIE duplication does not copy it; the PIE world creates its own in Init.
+	// Not a UPROPERTY: PIE duplication does not copy it; the PIE world creates its own in Init and
+	// GetDuplicatedWorldForPIE copies the editor NavMesh into it (FNavigationSystem::CopyFrom).
 	TUniquePtr<FNavigationSystem> NavigationSystem;
 
 	struct FRegisteredClothSection

@@ -1475,6 +1475,15 @@ UWorld* UWorld::GetDuplicatedWorldForPIE(UWorld* InWorld)
 	Params.PortFlags = EPropertyPortFlags::PPF_DuplicateForPIE;
 
 	StaticDuplicateObjectEx(Params);
+
+	// Step 9-1: the NavMesh is not a UObject, so duplication does not copy it. Copy the editor world's
+	// (built or loaded, saved or not) instead of reloading the file or running Recast (Unreal: the PIE
+	// level gets the duplicated ARecastNavMesh with its tiles).
+	if (PIEWorld->NavigationSystem && InWorld->NavigationSystem &&
+	    !PIEWorld->NavigationSystem->CopyFrom(*InWorld->NavigationSystem))
+	{
+		KRS_LOG(Warning, "[Navigation] Could not copy the editor NavMesh into the PIE world. FindPath returns NotInitialized.");
+	}
 	return PIEWorld;
 }
 
