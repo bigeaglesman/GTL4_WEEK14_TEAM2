@@ -105,8 +105,29 @@ AMyPlayerController::AMyPlayerController()
 void AMyPlayerController::PickUnderCursor()
 {
 	// 지형 BodyInstance는 BlockAll이라 Visibility 채널도 막는다
+	// 이동 목적지로 쓸 곳은 지형뿐이다. 큐브나 캐릭터 같은 물체가 맞으면 그 컴포넌트를 빼고 같은 레이를 다시 쏴서 지형까지 내려간다.
+	// (물체 옆면을 맞히면 마커가 옆면 방향으로 놓여 지형 위에서 길게 늘어난다)
+	UWorld* World = GetWorld();
+	FVector Origin, Direction;
+	if (!World || !DeprojectMousePositionToWorld(Origin, Direction))
+		return;
+
 	FHitResult Hit;
-	if (!GetHitResultUnderCursorByChannel(ECC_Visibility, Hit))
+	FCollisionQueryParams QueryParams;
+	constexpr int32 MaxSkippedObjects = 8;
+	bool bHitGround = false;
+	for (int32 Attempt = 0; Attempt <= MaxSkippedObjects; ++Attempt)
+	{
+		if (!World->LineTraceSingleByChannel(Hit, Origin, Origin + Direction * 100000.0f, ECC_Visibility, QueryParams))
+			return;
+		if (Cast<ULandscapeComponent>(Hit.HitComponent))
+		{
+			bHitGround = true;
+			break;
+		}
+		QueryParams.AddIgnoredComponent(Hit.HitComponent);
+	}
+	if (!bHitGround)
 		return;
 
 	KRS_LOG(Info, "Pick: ({:.1f}, {:.1f}, {:.1f}) normal Z {:.2f}",
