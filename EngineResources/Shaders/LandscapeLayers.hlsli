@@ -11,6 +11,7 @@ cbuffer LandscapeLayerParams : register(b5)
     float4 LandscapeAlbedoNeedsSRGBDecode;
     float4 LandscapeNormalEncoding;
     float4 LandscapeFlipNormalY;
+    float4 LandscapeBaseColors[4];
 };
 
 // 레이어 데이터가 없는 기존 지형은 종전의 t0=색상, t1=노멀 슬롯을 그대로 사용한다.
@@ -87,7 +88,7 @@ void AccumulateLandscapeLayer(float3 ColorSample, float3 NormalSample, int Layer
     if (LandscapeFlipNormalY[Layer] > 0.5f)
         Normal.y = -Normal.y;
     Normal = LandscapeSafeNormalize(Normal, float3(0, 0, 1));
-    ColorSum += ColorSample * Weight;
+    ColorSum += ColorSample * LandscapeBaseColors[Layer].rgb * Weight;
     NormalSum += Normal * Weight;
 }
 

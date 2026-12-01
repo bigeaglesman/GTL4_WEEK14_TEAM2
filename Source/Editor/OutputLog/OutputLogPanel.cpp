@@ -9,11 +9,16 @@
 #include "Editor/Viewports/ViewportToolbarWidgets.h"
 
 #include "Components/SkinnedMeshComponent.h"
+#include "Engine/LandscapeSceneProxy.h"
 #include "Components/ParticleSystemComponent.h"
 #include "Particles/ParticleEmitterInstance.h"
 #include "Particles/ParticleTypes.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
+#include "Navigation/NavigationSystem.h"
+#include "Navigation/NavWorldSource.h"
+#include "Navigation/NavDebugDraw.h"
 #include "GameFramework/Actor.h"
 #include <format>
 #include <memory>
@@ -852,7 +857,7 @@ void FOutputLogPanel::RegisterCommands()
 				FLog::Log(ELogVerbosity::Info, "{:03d}: {}", i, History[i]);
 			return true; });
 
-	Add("STAT", "STAT <fps|memory|profile|light|decal|skinning|all|none>", [](const TArray<FString>&, const FString& Line)
+	Add("STAT", "STAT <fps|memory|profile|light|decal|skinning|landscape|all|none>", [](const TArray<FString>&, const FString& Line)
 	    {
 			FString Message;
 			FStatOverlay::ExecCommand(Line, Message);   // 해석은 엔진 쪽에 맡긴다
@@ -902,12 +907,114 @@ void FOutputLogPanel::RegisterCommands()
 			FLog::Log(ELogVerbosity::Info, "r.GPUSkinning = {}", bOn ? 1 : 0);
 			return true; });
 
+	// UE의 FreezeRendering 자리. 지금은 랜드스케이프 LOD 선택만 멈춘다 (프러스텀 컬링은 계속 돈다).
+	// 인자 없이 치면 켜고 끄기를 번갈아 한다.
+	Add("FreezeRendering", "FreezeRendering [0|1]", [](const TArray<FString>& Args, const FString&)
+	    {
+			bool bOn = false;
+			if (!ParseToggle(Args, FLandscapeSceneProxy::bFreezeLOD, bOn)) return false;
+			FLandscapeSceneProxy::bFreezeLOD = bOn;
+			FLog::Log(ELogVerbosity::Info, "FreezeRendering = {} (landscape LOD {})", bOn ? 1 : 0, bOn ? "frozen" : "live");
+			return true; });
+
 	Add("r.Skinning.ForceUpdate", "r.Skinning.ForceUpdate [0|1]", [](const TArray<FString>& Args, const FString&)
 	    {
 			bool bOn = false;
 			if (!ParseToggle(Args, USkinnedMeshComponent::bForceSkinUpdate, bOn)) return false;
 			USkinnedMeshComponent::bForceSkinUpdate = bOn;
 			FLog::Log(ELogVerbosity::Info, "r.Skinning.ForceUpdate = {}", bOn ? 1 : 0);
+			return true; });
+
+	// Navigation: NAV BUILD = Build > Build Paths (editor world only; save the scene to write <Scene>.navdata).
+	// Level load / PIE / OpenLevel restore the saved NavMesh without building (Step 9-1). Result goes to the log.
+	// NAV SHOW [0|1] [AgentIndex]: wireframe of GetNavMeshDebugData in the level viewport (Step 4).
+	// NAV PROJECT X Y Z [AgentIndex]: ProjectPointToNavigation on the current world's NavMesh (Step 5).
+	// NAV PATH X0 Y0 Z0 X1 Y1 Z1 [AgentIndex] | NAV PATH CLEAR: FindPath, drawn as a polyline (Step 6).
+	Add("NAV", "NAV BUILD | NAV SHOW [0|1] [AgentIndex] | NAV PROJECT X Y Z [AgentIndex] | NAV PATH X0 Y0 Z0 X1 Y1 Z1 [AgentIndex] | NAV PATH CLEAR",
+	    [](const TArray<FString>& Args, const FString&)
+	    {
+			if (Args.Num() >= 2 && EqualsIgnoreCase(Args[1], "PATH"))
+			{
+				if (Args.Num() == 3 && EqualsIgnoreCase(Args[2], "CLEAR"))
+				{
+					NavDebugDraw::PathWaypoints.Empty();
+					FLog::Log(ELogVerbosity::Info, "NAV PATH cleared");
+					return true;
+				}
+				if (Args.Num() != 8 && Args.Num() != 9) return false;
+				float V[6];
+				for (int32 i = 0; i < 6; ++i)
+					if (!ParseNumber(Args[2 + i], V[i])) return false;
+				int32 Agent = 0;
+				if (Args.Num() == 9 && (!ParseNumber(Args[8], Agent) || Agent < 0)) return false;
+				FWorldContext* PIE = GEngine ? GEngine->GetWorldContextFromType(EWorldType::PIE) : nullptr;
+				UWorld* W = (PIE && PIE->World()) ? PIE->World() : (GEngine ? GEngine->GetEditorWorld() : nullptr);
+				FNavigationSystem* Nav = W ? W->GetNavigationSystem() : nullptr;
+				TArray<FVector> Points;
+				const ENavPathResult Result = Nav ? Nav->FindPath(FVector(V[0], V[1], V[2]), FVector(V[3], V[4], V[5]), Points, Agent)
+				                                  : ENavPathResult::NotInitialized;
+				FLog::Log(ELogVerbosity::Info, "NAV PATH -> {} ({} waypoints)", NavPathResultToString(Result), Points.Num());
+				for (int32 i = 0; i < Points.Num(); ++i)
+					FLog::Log(ELogVerbosity::Info, "  [{}] ({:.1f}, {:.1f}, {:.1f})", i, Points[i].X, Points[i].Y, Points[i].Z);
+				NavDebugDraw::PathWaypoints = Points;
+				NavDebugDraw::bPathPartial = Result == ENavPathResult::PartialPath;
+				return true;
+			}
+			if (Args.Num() >= 2 && EqualsIgnoreCase(Args[1], "PROJECT"))
+			{
+				if (Args.Num() != 5 && Args.Num() != 6) return false;
+				float X = 0.0f, Y = 0.0f, Z = 0.0f;
+				int32 Agent = 0;
+				if (!ParseNumber(Args[2], X) || !ParseNumber(Args[3], Y) || !ParseNumber(Args[4], Z)) return false;
+				if (Args.Num() == 6 && (!ParseNumber(Args[5], Agent) || Agent < 0)) return false;
+				FWorldContext* PIE = GEngine ? GEngine->GetWorldContextFromType(EWorldType::PIE) : nullptr;
+				UWorld* W = (PIE && PIE->World()) ? PIE->World() : (GEngine ? GEngine->GetEditorWorld() : nullptr);
+				FNavigationSystem* Nav = W ? W->GetNavigationSystem() : nullptr;
+				FVector Out;
+				if (Nav && Nav->ProjectPointToNavigation(FVector(X, Y, Z), Out, Agent))
+				{
+					FLog::Log(ELogVerbosity::Info, "NAV PROJECT ({}, {}, {}) -> ({:.1f}, {:.1f}, {:.1f})", X, Y, Z, Out.X, Out.Y, Out.Z);
+				}
+				else
+				{
+					FLog::Log(ELogVerbosity::Info, "NAV PROJECT ({}, {}, {}) -> false ({})", X, Y, Z,
+					          Nav && Nav->IsBuilt() ? "no NavMesh within QueryExtent" : "NavMesh not built");
+				}
+				return true;
+			}
+			if (Args.Num() >= 2 && EqualsIgnoreCase(Args[1], "SHOW"))
+			{
+				if (Args.Num() > 4) return false;
+				bool bOn = !NavDebugDraw::bShow;
+				if (Args.Num() >= 3)
+				{
+					if (Args[2] != "0" && Args[2] != "1") return false;
+					bOn = Args[2] == "1";
+				}
+				int32 Agent = NavDebugDraw::AgentIndex;
+				if (Args.Num() == 4 && (!ParseNumber(Args[3], Agent) || Agent < 0)) return false;
+				NavDebugDraw::bShow = bOn;
+				NavDebugDraw::AgentIndex = Agent;
+				FLog::Log(ELogVerbosity::Info, "NAV SHOW = {} (agent {})", bOn ? 1 : 0, Agent);
+				return true;
+			}
+			if (Args.Num() != 2 || !EqualsIgnoreCase(Args[1], "BUILD")) return false;
+			// Step 9-1: same as Build > Build Paths, editor world only. During PIE the game world keeps the
+			// NavMesh it copied at start; a build there would be thrown away on Stop.
+			FWorldContext* PIEContext = GEngine ? GEngine->GetWorldContextFromType(EWorldType::PIE) : nullptr;
+			if (PIEContext && PIEContext->World())
+			{
+				FLog::Log(ELogVerbosity::Warning, "NAV BUILD: editor only. Stop PIE first.");
+				return true;
+			}
+			UWorld* World = GEngine ? GEngine->GetEditorWorld() : nullptr;
+			if (!World)
+			{
+				FLog::Log(ELogVerbosity::Warning, "NAV BUILD: no world");
+				return true;
+			}
+			// Agents come from the level's NavMesh actor (placed with Human/Giant if missing); logs per agent.
+			NavWorldSource::BuildForWorld(*World);
 			return true; });
 
 	Add("p.LogBursts", "p.LogBursts [0|1]", [](const TArray<FString>& Args, const FString&)
@@ -1095,6 +1202,7 @@ void FOutputLogPanel::RegisterCommands()
 	RegisterSuggestion("Stat", "LIGHT", "STAT LIGHT", "Lighting stats overlay");
 	RegisterSuggestion("Stat", "DECAL", "STAT DECAL", "Decal stats overlay");
 	RegisterSuggestion("Stat", "SKINNING", "STAT SKINNING", "Skeletal skinning overlay");
+	RegisterSuggestion("Stat", "LANDSCAPE", "STAT LANDSCAPE", "Landscape culling/LOD overlay");
 	RegisterSuggestion("Stat", "ALL", "STAT ALL", "Enable all stat overlays");
 	RegisterSuggestion("Stat", "NONE", "STAT NONE", "Hide all stat overlays");
 
@@ -1112,6 +1220,7 @@ void FOutputLogPanel::RegisterCommands()
 	RegisterSuggestion("Cmd", "p.BindCollide log", "p.BindCollide log", "Log OnParticleCollide callbacks");
 	RegisterSuggestion("Cmd", "p.BindCollide clear-template", "p.BindCollide clear-template", "SetTemplate(nullptr) inside the callback");
 	RegisterSuggestion("Cmd", "p.BindCollide off", "p.BindCollide off", "Remove test callbacks");
+	RegisterSuggestion("Cmd", "FreezeRendering", "FreezeRendering", "Toggle: keep landscape LODs chosen from the current camera");
 	RegisterSuggestion("Cmd", "p.Freeze 1", "p.Freeze 1", "Freeze all live particles in place");
 	RegisterSuggestion("Cmd", "p.Freeze 0", "p.Freeze 0", "Unfreeze all live particles");
 	RegisterSuggestion("Cmd", "p.Particles Activate", "p.Particles Activate", "Activate all particle components");

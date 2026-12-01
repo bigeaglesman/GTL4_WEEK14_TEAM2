@@ -15,10 +15,12 @@ struct alignas(16) FLandscapeLayerParams
 	FVector4 AlbedoNeedsSRGBDecode = FVector4(0.0f);
 	FVector4 NormalEncoding = FVector4(0.0f);
 	FVector4 FlipNormalY = FVector4(0.0f);
+	FVector4 BaseColors[FLandscapeSampleData::LayerCount] = {};
 };
-static_assert(sizeof(FLandscapeLayerParams) == 48);
+static_assert(sizeof(FLandscapeLayerParams) == 112);
 static_assert(offsetof(FLandscapeLayerParams, NormalEncoding) == 16);
 static_assert(offsetof(FLandscapeLayerParams, FlipNormalY) == 32);
+static_assert(offsetof(FLandscapeLayerParams, BaseColors) == 48);
 
 // 액터·청크·렌더 패킷이 공유한다. 텍스처 소유권은 UAssetManager에 있다.
 class FLandscapeMaterialResources

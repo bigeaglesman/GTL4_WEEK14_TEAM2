@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Math/Vector4.h"
 
 class UTexture2D;
 
@@ -17,6 +18,7 @@ struct FLandscapeSampleData
 	UTexture2D* Albedos[LayerCount] = {};
 	UTexture2D* Normals[LayerCount] = {};
 	bool FlipNormalY[LayerCount] = {};
+	FVector4 LayerBaseColors[LayerCount] = {FVector4(1.0f), FVector4(1.0f), FVector4(1.0f), FVector4(1.0f)};
 
 	// 스플랫 맵이 없으면 높이 데이터만 검증하며 단일/기본 머티리얼을 사용한다.
 	bool HasSplatMap() const { return SplatMap != nullptr; }

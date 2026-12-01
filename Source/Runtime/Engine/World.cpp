@@ -48,6 +48,7 @@
 #include "Physics/PhysicsSystem.h"
 #include "Physics/PhysicsAsset.h"
 #include "Physics/Cloth/ClothScene.h"
+#include "Navigation/NavigationSystem.h"
 #include "Engine/Engine.h"
 #include "Launch/LaunchEngineLoop.h"
 #include "Components/ShapeComponent.h"
@@ -218,6 +219,9 @@ bool UWorld::Init(FPhysicsSystem* PhysicsSystem)
 		return false;
 	}
 	InitializeClothScene();
+
+	// Starts unbuilt: queries return NotInitialized until BuildNavigation is called.
+	NavigationSystem = MakeUnique<FNavigationSystem>();
 
 	// Spawn Actor로 카메라 생성하고 세팅하기
 	PersistentLevel = NewObject<ULevel>(this);
@@ -775,6 +779,10 @@ void UWorld::ClearWorld()
 	FlushPendingDestroyActors();
 
 	EndPlay();
+
+	// The level geometry is going away, so drop the NavMesh built from it. Rebuild once the new level is ready.
+	if (NavigationSystem)
+		NavigationSystem->Unload();
 
 	// BeginPlay 대기 중인 Actor 제거
 	while (!BeginPlayList.IsEmpty())
@@ -1467,6 +1475,15 @@ UWorld* UWorld::GetDuplicatedWorldForPIE(UWorld* InWorld)
 	Params.PortFlags = EPropertyPortFlags::PPF_DuplicateForPIE;
 
 	StaticDuplicateObjectEx(Params);
+
+	// Step 9-1: the NavMesh is not a UObject, so duplication does not copy it. Copy the editor world's
+	// (built or loaded, saved or not) instead of reloading the file or running Recast (Unreal: the PIE
+	// level gets the duplicated ARecastNavMesh with its tiles).
+	if (PIEWorld->NavigationSystem && InWorld->NavigationSystem &&
+	    !PIEWorld->NavigationSystem->CopyFrom(*InWorld->NavigationSystem))
+	{
+		KRS_LOG(Warning, "[Navigation] Could not copy the editor NavMesh into the PIE world. FindPath returns NotInitialized.");
+	}
 	return PIEWorld;
 }
 

@@ -7,6 +7,7 @@
 #include "Asset/AssetUtils.h"
 #include "Core/Misc/Paths.h"
 #include "Render/Texture2D.h"
+#include "Render/Material.h"
 #include "stb_image.h"
 
 #include <format>
@@ -162,14 +163,13 @@ bool FLandscapeSampleLoader::ValidateInputFiles(const FLandscapeImportSettings& 
 	for (int32 Layer = 0; Layer < FLandscapeSampleData::LayerCount; ++Layer)
 	{
 		const FLandscapeLayerSource& Source = Settings.Layers[Layer];
-		if (!Source.HasRequiredPaths())
+		const UMaterial* Material = Source.Material;
+		if (Material && (Material->MaterialDomain != EMaterialDomain::Surface ||
+		                 Material->BlendMode != EMaterialBlendMode::Opaque))
 		{
-			OutError = std::format("레이어 {} ({})의 albedo와 normal 경로를 모두 지정해 주세요.", Layer, Source.Name);
+			OutError = std::format("레이어 {} ({})에는 Surface/Opaque 머티리얼을 선택해 주세요.", Layer, Source.Name);
 			return false;
 		}
-		if (!ResolveFile(Source.AlbedoPath, std::format("레이어 {} albedo", Layer), Resolved, OutError) ||
-		    !ResolveFile(Source.NormalPath, std::format("레이어 {} normal", Layer), Resolved, OutError))
-			return false;
 	}
 	return true;
 }
@@ -212,15 +212,33 @@ bool FLandscapeSampleLoader::LoadSurfaceTextures(const FLandscapeImportSettings&
 	for (int32 Layer = 0; Layer < FLandscapeSampleData::LayerCount; ++Layer)
 	{
 		const FLandscapeLayerSource& Source = Settings.Layers[Layer];
-		if (!LoadTexture(Source.AlbedoPath, std::format("레이어 {} albedo", Layer), OutData.Albedos[Layer], OutError) ||
-		    !LoadTexture(Source.NormalPath, std::format("레이어 {} normal", Layer), OutData.Normals[Layer], OutError))
-			return false;
-		if (IsSRGB(OutData.Normals[Layer]->GetResource()->GetFormat()))
+		const UMaterial* Material = Source.Material ? Source.Material :
+		    UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial");
+		if (!Material)
 		{
-			OutError = std::format("레이어 {} normal은 sRGB가 아닌 선형 포맷이어야 합니다: '{}'", Layer, Source.NormalPath);
+			OutError = "레이어에 사용할 기본 머티리얼을 찾을 수 없습니다.";
 			return false;
 		}
-		OutData.FlipNormalY[Layer] = Source.bFlipNormalY;
+		UTexture2D* Albedo = Material->GetBaseColorTexture();
+		UTexture2D* Normal = Material->GetNormalTexture();
+		OutData.Albedos[Layer] = Albedo ? Albedo : UAssetManager::GetAssetByPath<UTexture2D>("WhiteTexture");
+		OutData.Normals[Layer] = Normal ? Normal : UAssetManager::GetAssetByPath<UTexture2D>("FlatNormalTexture");
+		const auto IsReady = [](const UTexture2D* Texture)
+		{
+			return Texture && Texture->GetResource() && Texture->GetResource()->GetSRV();
+		};
+		if (!IsReady(OutData.Albedos[Layer]) || !IsReady(OutData.Normals[Layer]))
+		{
+			OutError = std::format("레이어 {} ({})의 머티리얼 텍스처가 준비되지 않았습니다.", Layer, Source.Name);
+			return false;
+		}
+		if (IsSRGB(OutData.Normals[Layer]->GetResource()->GetFormat()))
+		{
+			OutError = std::format("레이어 {} ({}) 머티리얼의 normal은 sRGB가 아닌 선형 포맷이어야 합니다.", Layer, Source.Name);
+			return false;
+		}
+		OutData.FlipNormalY[Layer] = Material->bFlipNormalY;
+		OutData.LayerBaseColors[Layer] = Material->BaseColor;
 	}
 	return true;
 }
