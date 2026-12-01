@@ -113,6 +113,54 @@ bool FGameViewportClient::ScreenToWorldRay(
 	return true;
 }
 
+bool FGameViewportClient::MouseToWorldRay(FRay* OutRay) const
+{
+	assert(OutRay);
+	if (Width == 0 || Height == 0)
+		return false;
+
+	// 화면은 CalcSceneView에서 PlayerCameraManager의 POV로 그린다. 레이도 같은 POV로 만들어야 클릭한 점과 맞는다.
+	// (CameraComponent 자체의 행렬은 종횡비가 갱신되지 않고, 스프링암·카메라 모디파이어도 반영하지 못한다.)
+	APlayerController* PC = World ? World->GetPlayerController() : nullptr;
+	APlayerCameraManager* PCM = PC ? PC->GetCameraManager() : nullptr;
+	if (PCM && PCM->HasCameraCache())
+	{
+		FMinimalViewInfo POV = PCM->GetCameraCachePOV();
+		POV.AspectRatio = static_cast<float>(Width) / static_cast<float>(Height);
+
+		const float NDCX = 2.0f * static_cast<float>(UIMouseX) / static_cast<float>(Width) - 1.0f;
+		const float NDCY = 1.0f - 2.0f * static_cast<float>(UIMouseY) / static_cast<float>(Height);
+		const FMatrix InvProjection = POV.CalculateProjectionMatrix().Inverse();
+		const FMatrix InvView = POV.CalculateViewMatrix().Inverse();
+
+		FVector4 NearPoint(NDCX, NDCY, 0.0f, 1.0f);
+		FVector4 FarPoint(NDCX, NDCY, 1.0f, 1.0f);
+		NearPoint = NearPoint * InvProjection;
+		FarPoint = FarPoint * InvProjection;
+		NearPoint /= NearPoint.W;
+		FarPoint /= FarPoint.W;
+		NearPoint = NearPoint * InvView;
+		FarPoint = FarPoint * InvView;
+		NearPoint /= NearPoint.W;
+		FarPoint /= FarPoint.W;
+
+		const FVector Near(NearPoint.X, NearPoint.Y, NearPoint.Z);
+		const FVector Far(FarPoint.X, FarPoint.Y, FarPoint.Z);
+		OutRay->Origin = POV.bIsOrthogonal ? Near : POV.Location;
+		OutRay->Direction = (Far - OutRay->Origin).Normalized();
+		return true;
+	}
+
+	if (!CameraComponent)
+		return false;
+	CameraComponent->SetAspectRatio(static_cast<float>(Width) / static_cast<float>(Height));
+	*OutRay = CameraComponent->DeProjection(
+	    FVector2(static_cast<float>(UIMouseX), static_cast<float>(UIMouseY)),
+	    static_cast<float>(Width),
+	    static_cast<float>(Height));
+	return true;
+}
+
 UCameraComponent* FGameViewportClient::FindPlayerCamera() const
 {
 	if (!World)

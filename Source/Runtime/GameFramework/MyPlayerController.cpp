@@ -7,16 +7,36 @@
 #include "GameFramework/Actor/KurisuCharacter.h"
 #include "GameFramework/WheeledVehicle.h"
 #include "Components/WheeledVehicleMovementComponent.h"
+#include "GameFramework/Actor/DecalActor.h"
+#include "Components/DecalComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "Components/LandscapeComponent.h"
+#include "UObject/UObjectIterator.h"
+#include "Asset/AssetManager.h"
+#include "Collision/HitResult.h"
+#include "Engine/World.h"
 
 namespace
 {
 	constexpr float PhotoZoomSpeedMm = 40.0f; // Z/X를 누르고 있을 때 초당 렌즈 길이 변화
 	constexpr float WheelNotch = 120.0f;      // WM_MOUSEWHEEL 한 칸
+	constexpr float FixedViewTurnSpeed = 90.0f; // [임시] 방향키로 시점을 돌리는 속도(도/초)
+	constexpr float ArmLengthBlendSpeed = 6.0f; // 쿼터뷰와 원래 거리 사이를 오가는 속도(초당 비율)
+
+	// 클릭 마커: 화살표 네 개가 바깥에서 중심으로 모인 뒤 사라진다
+	constexpr float ClickMarkerLife = 0.9f;        // 마커가 남는 시간(초)
+	constexpr float ClickMarkerGatherTime = 0.35f; // 안으로 모이는 데 걸리는 시간(초)
+	constexpr float ClickMarkerStartHalfSize = 80.0f; // 모이기 시작할 때 한 변의 절반(cm)
+	constexpr float ClickMarkerEndHalfSize = 36.0f;   // 다 모였을 때 한 변의 절반(cm)
+	constexpr float ClickMarkerDepth = 150.0f;        // 표면 법선 방향으로 투영하는 깊이(cm)
 }
 
 void AMyPlayerController::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	UpdateClickMarker(DeltaTime);
 
 	if (!IsPhotoModeActive()) return;
 	const float Zoom = static_cast<float>(IsKeyDown(static_cast<int32>(EKeyCode::X))) -
@@ -30,6 +50,28 @@ void AMyPlayerController::ProcessPlayerInput(float DeltaTime)
 	UCameraModifier_Photo* Photo = GetPhotoModifier(false);
 	if (!Photo || !Photo->IsPhotoModeActive())
 	{
+		// 커서 모드(F9)에서는 시점을 쿼터뷰 각도로 고정한다. 스프링암과 이동 방향이 ControlRotation을 따르므로 이것만 맞추면 된다.
+		if (bShowMouseCursor)
+		{
+			// [임시] 방향전환: 좌/우 방향키로 고정 시점의 요를 돌린다
+			const float Turn = static_cast<float>(IsKeyDown(static_cast<int32>(EKeyCode::Right))) -
+			                   static_cast<float>(IsKeyDown(static_cast<int32>(EKeyCode::Left)));
+			FixedViewRotation.Yaw += Turn * FixedViewTurnSpeed * DeltaTime;
+			ControlRotation = FixedViewRotation;
+			MouseAxisX = MouseAxisY = 0.0f;
+		}
+
+		// 스프링암 길이를 쿼터뷰(멀리)와 원래 값 사이에서 부드럽게 옮긴다. 팔이 캐릭터 위치를 중심으로 도므로 캐릭터는 화면 중앙에 남는다.
+		if (AMyCharacter* Character = Cast<AMyCharacter>(GetPawn()))
+		{
+			if (USpringArmComponent* Arm = Character->SpringArmComponent)
+			{
+				if (DefaultArmLength < 0.0f)
+					DefaultArmLength = Arm->TargetArmLength;
+				const float TargetLength = bShowMouseCursor ? FixedViewArmLength : DefaultArmLength;
+				Arm->TargetArmLength += (TargetLength - Arm->TargetArmLength) * std::min(1.0f, DeltaTime * ArmLengthBlendSpeed);
+			}
+		}
 		Super::ProcessPlayerInput(DeltaTime);
 		return;
 	}
@@ -52,6 +94,100 @@ void AMyPlayerController::InputAxis(EGameInputAxis Axis, float Delta)
 
 	if (Axis == EGameInputAxis::MouseWheel && Delta != 0.0f && IsPhotoModeActive())
 		GetPhotoModifier(false)->AdjustFocus(Delta / WheelNotch);
+}
+
+AMyPlayerController::AMyPlayerController()
+{
+	// 클릭 이동 게임이므로 마우스 커서를 항상 보인다 (UE 컨트롤러 Class Defaults의 Show Mouse Cursor)
+	bShowMouseCursor = true;
+}
+
+void AMyPlayerController::PickUnderCursor()
+{
+	// 지형 BodyInstance는 BlockAll이라 Visibility 채널도 막는다
+	FHitResult Hit;
+	if (!GetHitResultUnderCursorByChannel(ECC_Visibility, Hit))
+		return;
+
+	KRS_LOG(Info, "Pick: ({:.1f}, {:.1f}, {:.1f}) normal Z {:.2f}",
+	        Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Hit.ImpactPoint.Z, Hit.ImpactNormal.Z);
+	SpawnClickMarker(Hit.ImpactPoint, Hit.ImpactNormal);
+}
+
+void AMyPlayerController::SpawnClickMarker(const FVector& Location, const FVector& Normal)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+		return;
+	if (ClickMarker)
+	{
+		ClickMarker->Destroy();
+		ClickMarker = nullptr;
+	}
+
+	// 마커는 지형에만 그린다. 이 월드에서 지형(랜드스케이프)이 아닌 모든 컴포넌트는 데칼을 받지 않게 한다.
+	// (캐릭터, 오브젝트 위로 마커가 번지지 않게 하려는 것이고, 클릭할 때마다 훑어서 나중에 생긴 것도 처리한다)
+	for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
+	{
+		UPrimitiveComponent* Primitive = *It;
+		if (!Primitive || Primitive->GetWorld() != World || !Primitive->bReceivesDecals || Cast<ULandscapeComponent>(Primitive))
+			continue;
+		Primitive->bReceivesDecals = false;
+		Primitive->MarkRenderStateDirty();
+	}
+
+	// 데칼은 자기 X축 방향으로 투영하므로, X축이 표면 안쪽(-Normal)을 향하게 돌린다
+	const FVector XAxis(1.0f, 0.0f, 0.0f);
+	const FVector Dir = (-Normal).Normalized();
+	const FVector Axis = XAxis ^ Dir;
+	FQuat Rotation = FQuat::Identity();
+	if (Axis.Dot(Axis) > 1e-6f)
+	{
+		const float Angle = std::acos(FMath::Clamp(XAxis.Dot(Dir), -1.0f, 1.0f));
+		Rotation = FQuat::MakeFromAxisAngle(Axis.Normalized(), Angle);
+		// 회전 방향 규칙이 어느 쪽이든 X축이 Dir과 맞도록 맞는 쪽을 고른다
+		if (Rotation.GetForwardVector().Dot(Dir) < 0.999f)
+			Rotation = FQuat::MakeFromAxisAngle(Axis.Normalized(), -Angle);
+	}
+	else if (XAxis.Dot(Dir) < 0.0f)
+	{
+		Rotation = FQuat::MakeFromAxisAngle(FVector(0.0f, 0.0f, 1.0f), 3.14159265f);
+	}
+
+	const FTransform Transform(Rotation.ToFRotator(), Location, FVector(1.0f, 1.0f, 1.0f));
+	ADecalActor* Actor = World->SpawnActor<ADecalActor>(NAME_None, &Transform);
+	if (!Actor)
+		return;
+
+	UDecalComponent* Decal = Actor->GetDecalComponent();
+	Decal->SetDecalTexture(UAssetManager::Get().LoadTexture("Engine/Icons/ClickMarker.png"));
+	Decal->SetExtent(FVector(ClickMarkerDepth, ClickMarkerStartHalfSize, ClickMarkerStartHalfSize));
+	Decal->SetFadeTimes(0.0f, 0.08f, ClickMarkerLife - 0.08f - 0.25f, 0.25f);
+	Decal->SetPerspective(false);
+	Decal->SetAdditive(false);
+
+	ClickMarker = Actor;
+	ClickMarkerAge = 0.0f;
+}
+
+void AMyPlayerController::UpdateClickMarker(float DeltaTime)
+{
+	if (!ClickMarker)
+		return;
+
+	ClickMarkerAge += DeltaTime;
+	if (ClickMarkerAge >= ClickMarkerLife)
+	{
+		ClickMarker->Destroy();
+		ClickMarker = nullptr;
+		return;
+	}
+
+	// 화살표가 바깥에서 중심으로 빠르게 모였다가 멈춘다 (데칼 투영 범위를 줄여 화살표를 안으로 움직인다)
+	const float Gather = FMath::Clamp(ClickMarkerAge / ClickMarkerGatherTime, 0.0f, 1.0f);
+	const float Eased = 1.0f - (1.0f - Gather) * (1.0f - Gather);
+	const float HalfSize = ClickMarkerStartHalfSize + (ClickMarkerEndHalfSize - ClickMarkerStartHalfSize) * Eased;
+	ClickMarker->GetDecalComponent()->SetExtent(FVector(ClickMarkerDepth, HalfSize, HalfSize));
 }
 
 UCameraModifier_Photo* AMyPlayerController::GetPhotoModifier(bool bCreate)
@@ -138,6 +274,19 @@ void AMyPlayerController::InputKey(int32 Key, bool bDown)
 
 	if (!bJustPressed)
 		return;
+
+	// F9: 마우스 커서 표시를 토글한다 (UE에서는 입력 이벤트가 SetShowMouseCursor를 부르는 것과 같다)
+	if (Key == static_cast<int32>(EKeyCode::F9))
+	{
+		bShowMouseCursor = !bShowMouseCursor;
+		return;
+	}
+	// 커서 모드에서 우클릭: 커서 아래 지형을 찾아 클릭 마커(테스트용 데칼)를 띄운다. 공격 대신 피킹이 된다.
+	if (bShowMouseCursor && Key == static_cast<int32>(EKeyCode::RButton))
+	{
+		PickUnderCursor();
+		return;
+	}
 
 	if (HandlePhotoKey(Key)) return;
 

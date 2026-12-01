@@ -21,4 +21,9 @@ void DispatchGameKeyboardInput(TReceiver&& Receive)
 		Forward(static_cast<EKeyCode>(Key));
 	Forward(EKeyCode::Space);
 	Forward(EKeyCode::Shift);
+	// F9는 호스트가 쓰지 않으므로 게임이 받는다 (AMyPlayerController의 마우스 커서 토글)
+	Forward(EKeyCode::F9);
+	// 좌/우 방향키: 커서 모드 고정 시점의 임시 방향전환
+	Forward(EKeyCode::Left);
+	Forward(EKeyCode::Right);
 }

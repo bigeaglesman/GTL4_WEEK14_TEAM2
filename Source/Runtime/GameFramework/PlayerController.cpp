@@ -6,6 +6,10 @@
 #include "Camera/CameraShakeBase.h"
 #include <cstring>
 #include "GameFramework/DefaultPawn.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Collision/HitResult.h"
+#include "Collision/Ray.h"
 
 APlayerController::APlayerController()
     : ControlRotation(FRotator::Identitiy)
@@ -53,6 +57,38 @@ void APlayerController::ProcessPlayerInput(float DeltaTime)
 		if (Up != 0.0f)
 			PossessedPawn->AddMovementInput(FVector(0, 0, 1), Up);
 	}
+}
+
+bool APlayerController::DeprojectMousePositionToWorld(FVector& WorldLocation, FVector& WorldDirection) const
+{
+	UWorld* World = GetWorld();
+	FWorldContext* Context = (GEngine && World) ? GEngine->GetWorldContextFromWorld(World) : nullptr;
+	if (!Context || !Context->GameViewport)
+		return false;
+
+	FGameViewportClient* Viewport = Context->GameViewport.get();
+
+	// 뷰포트가 MouseMove로 받아 둔 렌더 타깃 기준 마우스 위치를 쓴다.
+	// (OS 화면 좌표에서 Rect를 빼는 방식은 에디터 패널 안의 PIE에서 어긋난다.)
+	FRay Ray;
+	if (!Viewport->MouseToWorldRay(&Ray))
+		return false;
+
+	WorldLocation = Ray.Origin;
+	WorldDirection = Ray.Direction.Normalized();
+	return true;
+}
+
+bool APlayerController::GetHitResultUnderCursorByChannel(ECollisionChannel TraceChannel, FHitResult& HitResult, float TraceDistance) const
+{
+	HitResult = FHitResult();
+
+	UWorld* World = GetWorld();
+	FVector Origin, Direction;
+	if (!World || !DeprojectMousePositionToWorld(Origin, Direction))
+		return false;
+
+	return World->LineTraceSingleByChannel(HitResult, Origin, Origin + Direction * TraceDistance, TraceChannel);
 }
 
 void APlayerController::SetIgnoreMoveInput(bool bNewMoveInput)

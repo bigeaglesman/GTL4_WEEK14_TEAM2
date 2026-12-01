@@ -175,7 +175,9 @@ private:
 	// 캡처 영역(PIE View 또는 PIE 창 클라이언트)을 화면 좌표로 구한다
 	bool GetPIECaptureScreenRect(int32& OutLeft, int32& OutTop, int32& OutRight, int32& OutBottom) const;
 	// 커서를 영역에 가두고 중앙으로 옮긴다. 영역이 없으면 false
-	bool RecenterPIEMouseCapture();
+	bool RecenterPIEMouseCapture(bool bMoveCursorToCenter = true);
+	// 캡처 중 숨겨 둔 커서를 컨트롤러 요청(UE bShowMouseCursor)에 따라 보이거나 숨긴다. 상태가 바뀌면 true
+	bool SetPIECursorVisible(bool bVisible);
 
 	// 별도 PIE 창(New Editor Window)을 만들고 정리한다.
 	bool CreatePIEWindow();
@@ -327,6 +329,8 @@ private:
 	FString PendingThumbnailScene;
 
 	bool bGameMouseCaptured = false;
+	// 캡처가 ShowCursor(FALSE)로 커서를 숨겨 둔 상태인가. 커서 요청으로 다시 보이게 한 동안은 false다.
+	bool bPIECursorHidden = false;
 	// PIE 시작 / SIE → 게임 복귀 시 다음 입력 틱에서 자동 캡처 (UE bCaptureMouseOnLaunch)
 	bool bPendingPIEMouseCapture = false;
 	// 캡처 중 커서를 되돌려 놓는 화면 좌표

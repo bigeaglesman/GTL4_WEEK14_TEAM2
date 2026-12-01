@@ -102,6 +102,8 @@ public:
 
 	bool ScreenToWorldRay(
 	    float X, float Y, FRay* OutRay);
+	// MouseMove로 받아 둔 마우스 위치(렌더 타깃 픽셀)로 레이를 만든다. 에디터 PIE와 게임 빌드가 같은 좌표를 쓴다.
+	bool MouseToWorldRay(FRay* OutRay) const;
 
 protected:
 	virtual bool HandleUIKey(int32 Key, bool bDown);

@@ -2,8 +2,10 @@
 
 #include "GameFramework/Actor.h"
 #include "Input/InputSystem.h"
+#include "Collision/CollisionTypes.h"
 #include "PlayerController.generated.h"
 
+struct FHitResult;
 class APawn;
 class APlayerCameraManager;
 class UCurveFloat;
@@ -29,6 +31,15 @@ public:
 	void SetIgnoreMoveInput(bool bNewMoveInput);
 	void ResetIgnoreMoveInput() { IgnoreMoveInput = 0; }
 	bool IsMoveInputIgnored() const { return IgnoreMoveInput > 0; }
+
+	// UE bShowMouseCursor와 같다. true면 PIE가 마우스 커서를 보이게 하고, 마우스 이동을 시점 회전에 쓰지 않는다.
+	bool bShowMouseCursor = false;
+
+	// UE APlayerController와 같다. 마우스 커서가 가리키는 월드 레이(시작점, 방향)를 구한다. 방향은 정규화한다.
+	bool DeprojectMousePositionToWorld(FVector& WorldLocation, FVector& WorldDirection) const;
+	// UE GetHitResultUnderCursorByChannel과 같다. 커서 아래에서 채널에 Block 응답인 가장 가까운 바디를 PhysX 라인트레이스로 찾는다.
+	// TraceDistance는 카메라에서 레이를 뻗는 길이(cm)이다.
+	bool GetHitResultUnderCursorByChannel(ECollisionChannel TraceChannel, FHitResult& HitResult, float TraceDistance = 100000.0f) const;
 
 	FRotator ControlRotation;
 	// PCM을 만들고 주인을 알려준다.
