@@ -30,7 +30,8 @@ public:
 	float GetLOD0ScreenSize() const { return LOD0ScreenSize; }
 	void PostEditChangeProperty(const FProperty& Property) override;
 
-	// 씬 로드: 부모(AActor)가 컴포넌트를 모두 만들고 읽은 뒤, 높이를 모아 렌더 데이터를 다시 만든다
+	// 씬 저장·로드: 공유 레이어 텍스처 경로·색상·노멀 설정과 타일링 설정을 저장한다.
+	// 로드 시 부모(AActor)가 읽은 청크 높이를 모으고 재질 GPU 자원과 렌더 데이터를 다시 만든다.
 	using Super::Serialize;
 	virtual void Serialize(FStructuredArchive::FRecord Record) override;
 	// PIE·액터 복제: 모든 객체를 다 읽은 뒤 불리므로 여기서 다시 만든다
@@ -46,7 +47,7 @@ private:
 	TSharedPtr<const FLandscapeMaterialResources> LandscapeResources;
 	FVector2 TileWorldSize = FVector2(1000.0f, 1000.0f);
 	FVector2 TilingOffset;
-	// 컴포넌트들의 높이를 전체 격자 하나로 다시 모아, 각 컴포넌트의 정점(경계 노멀 포함)을 다시 만든다.
+	// 컴포넌트들의 높이를 전체 격자로 모아 공유 재질 리소스와 각 청크의 정점(경계 노멀 포함)을 다시 만든다.
 	// UE에서 로드 후 컴포넌트가 하이트맵 텍스처로 렌더 데이터를 다시 만드는 자리(ULandscapeComponent::PostLoad)다
 	void RebuildFromComponents();
 

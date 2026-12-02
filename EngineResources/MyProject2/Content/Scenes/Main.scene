@@ -508,7 +508,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -587,7 +589,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -666,7 +670,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -745,7 +751,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -824,7 +832,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -903,7 +913,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -982,7 +994,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1061,7 +1075,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1140,7 +1156,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1219,7 +1237,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1298,7 +1318,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1377,7 +1399,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1456,7 +1480,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1535,7 +1561,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1614,7 +1642,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1693,7 +1723,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1772,7 +1804,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1851,7 +1885,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -1930,7 +1966,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2009,7 +2047,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2088,7 +2128,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2167,7 +2209,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2246,7 +2290,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2325,7 +2371,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2404,7 +2452,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2483,7 +2533,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2562,7 +2614,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2641,7 +2695,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2720,7 +2776,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2799,7 +2857,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2878,7 +2938,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -2957,7 +3019,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3036,7 +3100,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3115,7 +3181,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3194,7 +3262,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3273,7 +3343,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3352,7 +3424,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3431,7 +3505,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3510,7 +3586,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3589,7 +3667,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3668,7 +3748,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3747,7 +3829,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3826,7 +3910,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3905,7 +3991,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -3984,7 +4072,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4063,7 +4153,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4142,7 +4234,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4221,7 +4315,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4300,7 +4396,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4379,7 +4477,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4458,7 +4558,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4537,7 +4639,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4616,7 +4720,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4695,7 +4801,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4774,7 +4882,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4853,7 +4963,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -4932,7 +5044,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -5011,7 +5125,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -5090,7 +5206,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -5169,7 +5287,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -5248,7 +5368,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -5327,7 +5449,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -5406,7 +5530,9 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         },
                         {
                             "Class": "ULandscapeComponent",
@@ -5485,8 +5611,65 @@
                                 "bReceivesDecals": true,
                                 "bUseDefaultCollision": false,
                                 "bVisible": true
-                            }
+                            },
+                            "SplatReferenceResolutionX": 513,
+                            "SplatReferenceResolutionY": 513
                         }
+                    ],
+                    "LandscapeLayers": {
+                        "A": {
+                            "Albedo": "Engine/Landscape2/sand_diffuse.png",
+                            "BaseColor": {
+                                "W": 1.0,
+                                "X": 1.0,
+                                "Y": 1.0,
+                                "Z": 1.0
+                            },
+                            "FlipNormalY": false,
+                            "Normal": "Engine/Landscape2/sand_normal.png"
+                        },
+                        "B": {
+                            "Albedo": "Engine/Landscape2/rock_diffuse.png",
+                            "BaseColor": {
+                                "W": 1.0,
+                                "X": 1.0,
+                                "Y": 1.0,
+                                "Z": 1.0
+                            },
+                            "FlipNormalY": false,
+                            "Normal": "Engine/Landscape2/rock_normal.png"
+                        },
+                        "G": {
+                            "Albedo": "Engine/Landscape2/dirt_diffuse.png",
+                            "BaseColor": {
+                                "W": 1.0,
+                                "X": 1.0,
+                                "Y": 1.0,
+                                "Z": 1.0
+                            },
+                            "FlipNormalY": false,
+                            "Normal": "Engine/Landscape2/dirt_normal.png"
+                        },
+                        "R": {
+                            "Albedo": "Engine/Landscape2/grass_diffuse.png",
+                            "BaseColor": {
+                                "W": 1.0,
+                                "X": 1.0,
+                                "Y": 1.0,
+                                "Z": 1.0
+                            },
+                            "FlipNormalY": false,
+                            "Normal": "Engine/Landscape2/grass_normal.png"
+                        },
+                        "SplatMap": "C:/JUNGLE/Week14/GTL4_WEEK14_TEAM2/EngineResources/Landscape/Samples/splatmap_rgba.png"
+                    },
+                    "LandscapeTileWorldSize": [
+                        1000.0,
+                        1000.0
+                    ],
+                    "LandscapeTilingOffset": [
+                        0.0,
+                        0.0
                     ],
                     "Name": "ALandscape_0",
                     "ParentActor": "",

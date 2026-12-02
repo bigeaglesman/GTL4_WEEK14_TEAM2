@@ -1,11 +1,32 @@
 #include "EnginePCH.h"
 #include "LandscapeActor.h"
+#include "Asset/AssetManager.h"
 #include "Components/LandscapeComponent.h"
 #include "Landscape/LandscapeMaterialResources.h"
 #include "Render/Material.h"
+#include "Serialization/MathSerialization.h"
 
 #include <algorithm>
 #include <limits>
+
+namespace
+{
+	// 텍스처 포인터나 GPU 자원 대신 에셋 경로를 저장한다. 내장 텍스처 키도 그대로 복원한다.
+	void SerializeLandscapeTexture(FStructuredArchive::FSlot Slot, UTexture2D*& Texture)
+	{
+		FArchive& Ar = Slot.GetUnderlyingArchive();
+		FString Path = Ar.IsSaving() && Texture ? Texture->GetPath() : FString();
+		Slot << Path;
+		if (Ar.IsLoading())
+		{
+			Texture = Path.empty() ? nullptr : UAssetManager::GetAssetByPath<UTexture2D>(Path);
+			if (!Texture && !Path.empty())
+				Texture = UAssetManager::Get().LoadTexture(Path);
+			if (!Texture && !Path.empty())
+				KRS_LOG(Warning, "Landscape 텍스처를 복원하지 못했습니다: '{}'", Path);
+		}
+	}
+}
 
 ALandscape::ALandscape() 
 {
@@ -121,8 +142,40 @@ void ALandscape::Serialize(FStructuredArchive::FRecord Record)
 	// 부모가 Components 배열을 돌며 ULandscapeComponent를 만들고 각자의 높이까지 읽는다
 	Super::Serialize(Record);
 
-	// 복제(PPF_Duplicate)는 이 시점에 컴포넌트가 아직 안 읽혔을 수 있으므로 PostDuplicate에서 한다
 	FArchive& Ar = Record.GetUnderlyingArchive();
+	if (Ar.IsLoading())
+	{
+		SampleData.Reset();
+		LandscapeResources.reset();
+	}
+	if (auto Slot = Record.TryEnterField("LandscapeTileWorldSize", true))
+		Slot.GetValue() << TileWorldSize;
+	if (auto Slot = Record.TryEnterField("LandscapeTilingOffset", true))
+		Slot.GetValue() << TilingOffset;
+	if (Ar.IsLoading() && !FLandscapeUVParams::AreTilingSettingsValid(TileWorldSize, TilingOffset))
+	{
+		KRS_LOG(Warning, "Landscape '{}': 잘못된 UV 설정을 기본값으로 복원합니다.", GetName());
+		TileWorldSize = FVector2(1000.0f, 1000.0f);
+		TilingOffset = FVector2{};
+	}
+
+	// 높이는 청크가 저장한다. 공유하는 4레이어 텍스처와 설정은 액터에 한 번만 쓴다.
+	if (auto Slot = Record.TryEnterField("LandscapeLayers", SampleData.HasSplatMap()))
+	{
+		FStructuredArchive::FRecord Layers = Slot.GetValue().EnterRecord();
+		SerializeLandscapeTexture(Layers.EnterField("SplatMap"), SampleData.SplatMap);
+		static constexpr const char* Channels[FLandscapeSampleData::LayerCount] = {"R", "G", "B", "A"};
+		for (int32 Layer = 0; Layer < FLandscapeSampleData::LayerCount; ++Layer)
+		{
+			FStructuredArchive::FRecord LayerRecord = Layers.EnterRecord(Channels[Layer]);
+			SerializeLandscapeTexture(LayerRecord.EnterField("Albedo"), SampleData.Albedos[Layer]);
+			SerializeLandscapeTexture(LayerRecord.EnterField("Normal"), SampleData.Normals[Layer]);
+			LayerRecord << SA_VALUE("BaseColor", SampleData.LayerBaseColors[Layer])
+			            << SA_VALUE("FlipNormalY", SampleData.FlipNormalY[Layer]);
+		}
+	}
+
+	// 복제(PPF_Duplicate)는 이 시점에 컴포넌트가 아직 안 읽혔을 수 있으므로 PostDuplicate에서 한다
 	if (Ar.IsLoading() && !Ar.HasAnyPortFlags(EPropertyPortFlags::PPF_Duplicate))
 		RebuildFromComponents();
 }
@@ -143,6 +196,8 @@ void ALandscape::RebuildFromComponents()
 	}
 	if (LandscapeComponents.IsEmpty())
 		return;
+	// 공통 머티리얼 참조는 각 청크가 직렬화하므로 액터의 캐시도 함께 복구한다.
+	LandscapeMaterial = LandscapeComponents[0]->GetLandscapeMaterial();
 
 	// 전체 격자 크기는 컴포넌트 배치에서 다시 구한다. 저장된 개수(ComponentCountX/Y)가 없는 씬도 읽을 수 있다
 	int32 Q = ComponentSizeQuads > 0 ? ComponentSizeQuads : LandscapeComponents[0]->GetComponentSizeQuads();
@@ -178,6 +233,20 @@ void ALandscape::RebuildFromComponents()
 		}
 	}
 
+	// 높이는 원본 파일 없이 청크에서 복원한다. Splat UV의 원본 해상도는 각 청크에 따로 저장돼 있다.
+	SampleData.ResolutionX = ResX;
+	SampleData.ResolutionY = ResY;
+	SampleData.Heights = std::move(GlobalHeights);
+	LandscapeResources.reset();
+	if (SampleData.HasSplatMap())
+	{
+		auto Resources = MakeShared<FLandscapeMaterialResources>();
+		if (Resources->Initialize(SampleData))
+			LandscapeResources = std::move(Resources);
+		else
+			KRS_LOG(Warning, "Landscape '{}': 4레이어 재질 리소스 복원에 실패했습니다.", GetName());
+	}
+
 	// 모든 높이가 모인 뒤에야 경계 노멀을 이웃 높이로 구할 수 있다
 	for (ULandscapeComponent* Comp : LandscapeComponents)
 	{
@@ -186,7 +255,9 @@ void ALandscape::RebuildFromComponents()
 			KRS_LOG(Warning, "Landscape '{}': 컴포넌트 '{}'의 높이 데이터가 없거나 크기가 달라 그리지 않는다", GetName(), Comp->GetName());
 			continue;
 		}
-		Comp->InitHeights(Comp->GetSectionBaseX(), Comp->GetSectionBaseY(), Q, GlobalHeights, ResX, ResY);
+		Comp->SetUVSettings(TileWorldSize, TilingOffset);
+		Comp->SetLandscapeResources(LandscapeResources);
+		Comp->InitHeights(Comp->GetSectionBaseX(), Comp->GetSectionBaseY(), Q, SampleData.Heights, ResX, ResY);
 	}
 
 	ComponentSizeQuads = Q;
