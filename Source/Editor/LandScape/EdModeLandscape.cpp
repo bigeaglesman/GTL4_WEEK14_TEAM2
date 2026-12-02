@@ -163,15 +163,6 @@ void FEdModeLandscape::ImportLandscape()
 		return;
 	}
 
-	// 해상도를 Q * N + 1에 맞춘다 (언리얼 ExpandOffset 방식). 미리보기와 같은 GetImportHeight 규칙을 쓴다
-	const int32 TargetX = Settings.GetOverallResolutionX();
-	const int32 TargetY = Settings.GetOverallResolutionY();
-	TArray<uint16> LandscapeHeights;
-	LandscapeHeights.SetNum(TargetX * TargetY);
-	for (int32 y = 0; y < TargetY; ++y)
-		for (int32 x = 0; x < TargetX; ++x)
-			LandscapeHeights[y * TargetX + x] = GetImportHeight(x, y);
-
 	//ALandscape 스폰,임포트
 	UWorld* World = GEditor ? GEditor->GetEditorWorld() : nullptr;
 	if (!World)

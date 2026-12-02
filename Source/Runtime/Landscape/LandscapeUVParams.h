@@ -8,7 +8,7 @@
 // VF_Landscape.hlsli의 LandscapeUVParams(b4)와 동일한 16바이트 단위 배치.
 struct alignas(16) FLandscapeUVParams
 {
-	// xy: 1 / (전체 해상도 - 1), zw: SectionBase / (전체 해상도 - 1)
+	// xy: 1 / (원본 하이트맵 해상도 - 1), zw: SectionBase / (원본 하이트맵 해상도 - 1)
 	FVector4 SplatUVScaleBias = FVector4(1.0f, 1.0f, 0.0f, 0.0f);
 	// xy: 1 / TileWorldSize, zw: TilingOffset. 오프셋 단위는 UV다.
 	FVector4 TilingUVScaleBias = FVector4(0.001f, 0.001f, 0.0f, 0.0f);

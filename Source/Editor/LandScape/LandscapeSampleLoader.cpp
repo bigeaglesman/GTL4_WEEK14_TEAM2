@@ -114,17 +114,17 @@ bool FLandscapeSampleLoader::ValidateInputFiles(const FLandscapeImportSettings& 
 	}
 	const int32 TargetX = Settings.GetOverallResolutionX();
 	const int32 TargetY = Settings.GetOverallResolutionY();
-	const uint64 PixelCount = static_cast<uint64>(TargetX) * TargetY;
-	if (PixelCount > static_cast<uint64>((std::numeric_limits<int32>::max)()) / sizeof(uint16))
+	if (Settings.HeightmapWidth < 2 || Settings.HeightmapHeight < 2)
 	{
-		OutError = "전체 하이트맵이 지원하는 배열 크기를 초과합니다.";
+		OutError = "하이트맵의 가로·세로 해상도는 2 이상이어야 합니다.";
 		return false;
 	}
-	// 높이만 잘라내거나 늘리면 전체 0~1 Splat UV와 원본 높이의 범위가 달라진다.
-	if (Settings.HeightmapWidth != TargetX || Settings.HeightmapHeight != TargetY)
+	const uint64 SourcePixelCount = static_cast<uint64>(Settings.HeightmapWidth) * Settings.HeightmapHeight;
+	const uint64 TargetPixelCount = static_cast<uint64>(TargetX) * TargetY;
+	const uint64 MaxPixelCount = static_cast<uint64>((std::numeric_limits<int32>::max)()) / sizeof(uint16);
+	if (SourcePixelCount > MaxPixelCount || TargetPixelCount > MaxPixelCount)
 	{
-		OutError = std::format("하이트맵 {}x{}와 전체 해상도 {}x{}가 다릅니다. 섹션 크기와 컴포넌트 수를 맞춰 주세요.",
-		                       Settings.HeightmapWidth, Settings.HeightmapHeight, TargetX, TargetY);
+		OutError = "전체 하이트맵이 지원하는 배열 크기를 초과합니다.";
 		return false;
 	}
 
@@ -141,9 +141,10 @@ bool FLandscapeSampleLoader::ValidateInputFiles(const FLandscapeImportSettings& 
 	{
 		std::error_code Error;
 		const uint64 FileSize = std::filesystem::file_size(FPaths::FromUtf8(Resolved), Error);
-		if (Error || FileSize != PixelCount * sizeof(uint16))
+		if (Error || FileSize != SourcePixelCount * sizeof(uint16))
 		{
-			OutError = std::format("RAW는 {}x{}개의 16비트 little-endian 높이값이어야 합니다: '{}'", TargetX, TargetY, Resolved);
+			OutError = std::format("RAW는 {}x{}개의 16비트 little-endian 높이값이어야 합니다: '{}'",
+			                       Settings.HeightmapWidth, Settings.HeightmapHeight, Resolved);
 			return false;
 		}
 	}

@@ -9,7 +9,7 @@ struct FVertexFactoryInput
 // FLandscapeUVParams와 동일한 32바이트 배치. 청크를 그릴 때 VertexFactory가 바인딩한다.
 cbuffer LandscapeUVParams : register(b4)
 {
-    float4 LandscapeSplatUVScaleBias;  // xy: 전체 구간 수의 역수, zw: 청크 시작점의 Splat UV
+    float4 LandscapeSplatUVScaleBias;  // xy: 원본 하이트맵 구간 수의 역수, zw: 청크 시작점의 Splat UV
     float4 LandscapeTilingUVScaleBias; // xy: 월드 타일 크기의 역수, zw: UV 오프셋
 };
 
@@ -111,7 +111,7 @@ FVFIntermediates VF_GetIntermediates(FVertexFactoryInput Input, float4x4 World, 
         float4(1.0f, 1.0f, 1.0f, 1.0f), World, NormalMatrix);
     // frac를 적용하지 않는다. 반복은 Wrap 샘플러가 처리해야 밉 선택용 미분이 경계에서 끊기지 않는다.
     Result.UV = Result.WorldPosition.xy * LandscapeTilingUVScaleBias.xy + LandscapeTilingUVScaleBias.zw;
-    // 청크 좌표를 전체 지형 0~1 범위로 옮긴다. 지형 변환이나 타일 크기에 영향을 받지 않는다.
+    // 원본 하이트맵 범위가 0~1이다. 지형 확장 영역은 Clamp로 끝값을 읽고, 축소 시 같은 영역만 읽는다.
     Result.SplatUV = float2(Input.GridHeight.xy) * LandscapeSplatUVScaleBias.xy + LandscapeSplatUVScaleBias.zw;
     return Result;
 }

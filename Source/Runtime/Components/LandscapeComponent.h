@@ -27,6 +27,8 @@ public:
 	void InitHeights(int32 InSectionBaseX, int32 InSectionBaseY, int32 InComponentSizeQuads,
 	                 const TArray<uint16>& GlobalHeights, int32 InGlobalResolutionX, int32 InGlobalResolutionY);
 	bool SetUVSettings(const FVector2& InTileWorldSize, const FVector2& InTilingOffset);
+	// SplatMap의 0~1이 대응하는 원본 하이트맵 해상도. 텍스처 자체의 픽셀 크기와는 다르다.
+	void SetSplatReferenceResolution(int32 InResolutionX, int32 InResolutionY);
 	FLandscapeUVParams BuildUVParams() const;
 
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
@@ -81,6 +83,9 @@ private:
 	int32 ComponentSizeQuads = 0;
 	int32 GlobalResolutionX = 0;
 	int32 GlobalResolutionY = 0;
+	// 0이면 기존 지형과 같이 전체 격자 해상도를 기준으로 사용한다.
+	int32 SplatReferenceResolutionX = 0;
+	int32 SplatReferenceResolutionY = 0;
 	FVector2 TileWorldSize = FVector2(1000.0f, 1000.0f);
 	FVector2 TilingOffset;
 	// (Q+1)^2 개 원본 높이. 수천~수만 개라 리플렉션(JSON 숫자 배열) 대신 Serialize에서 base64 한 덩어리로 쓴다

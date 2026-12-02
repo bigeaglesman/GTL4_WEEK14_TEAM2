@@ -17,7 +17,7 @@ public:
 	ALandscape();
 
 	void Import(const TArray<uint16>& Heights, int32 SectionSizeQuads, int32 SectionsPerComponent, int32 InCountX, int32 InCountY);
-	// 새 액터에 검증된 데이터 묶음을 이동하고 기존 청크 생성 경로를 호출한다.
+	// 새 액터에 원본 데이터를 보관하고, 높이를 청크 구성에 맞게 가장자리 확장·잘라내기하여 생성한다.
 	bool ImportSampleData(FLandscapeSampleData&& Data, int32 SectionSizeQuads, int32 SectionsPerComponent,
 	                      int32 InCountX, int32 InCountY);
 	const FLandscapeSampleData& GetSampleData() const { return SampleData; }

@@ -255,11 +255,22 @@ bool ULandscapeComponent::SetUVSettings(const FVector2& InTileWorldSize, const F
 	return true;
 }
 
+void ULandscapeComponent::SetSplatReferenceResolution(int32 InResolutionX, int32 InResolutionY)
+{
+	if (InResolutionX < 2 || InResolutionY < 2)
+		return;
+	SplatReferenceResolutionX = InResolutionX;
+	SplatReferenceResolutionY = InResolutionY;
+	MarkRenderStateDirty();
+}
+
 FLandscapeUVParams ULandscapeComponent::BuildUVParams() const
 {
 	FLandscapeUVParams Params;
-	const float InvQuadsX = 1.0f / static_cast<float>((std::max)(GlobalResolutionX - 1, 1));
-	const float InvQuadsY = 1.0f / static_cast<float>((std::max)(GlobalResolutionY - 1, 1));
+	const int32 ReferenceX = SplatReferenceResolutionX > 1 ? SplatReferenceResolutionX : GlobalResolutionX;
+	const int32 ReferenceY = SplatReferenceResolutionY > 1 ? SplatReferenceResolutionY : GlobalResolutionY;
+	const float InvQuadsX = 1.0f / static_cast<float>((std::max)(ReferenceX - 1, 1));
+	const float InvQuadsY = 1.0f / static_cast<float>((std::max)(ReferenceY - 1, 1));
 	Params.SplatUVScaleBias = FVector4(InvQuadsX, InvQuadsY, SectionBaseX * InvQuadsX, SectionBaseY * InvQuadsY);
 	Params.TilingUVScaleBias = FVector4(1.0f / TileWorldSize.X, 1.0f / TileWorldSize.Y, TilingOffset.X, TilingOffset.Y);
 	return Params;
@@ -305,6 +316,11 @@ void ULandscapeComponent::Serialize(FStructuredArchive::FRecord Record)
 
 	if (TOptional<FStructuredArchive::FSlot> Slot = Record.TryEnterField("LandscapeMaterial", true))
 		UMaterial::SerializeMaterialReference(Slot.GetValue(), LandscapeMaterial);
+	// 씬 로드·PIE 복제 후에도 원본 기준 UV를 유지한다. 필드가 없는 기존 씬은 전체 격자 기준이다.
+	if (TOptional<FStructuredArchive::FSlot> Slot = Record.TryEnterField("SplatReferenceResolutionX", true))
+		Slot.GetValue() << SplatReferenceResolutionX;
+	if (TOptional<FStructuredArchive::FSlot> Slot = Record.TryEnterField("SplatReferenceResolutionY", true))
+		Slot.GetValue() << SplatReferenceResolutionY;
 }
 
 void ULandscapeComponent::InitHeights(int32 InSectionBaseX, int32 InSectionBaseY, int32 InComponentSizeQuads,

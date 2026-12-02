@@ -5,6 +5,7 @@
 #include "Render/Material.h"
 
 #include <algorithm>
+#include <limits>
 
 ALandscape::ALandscape() 
 {
@@ -20,9 +21,28 @@ bool ALandscape::ImportSampleData(FLandscapeSampleData&& Data, int32 SectionSize
 		return false;
 	}
 	const int32 Quads = SectionSizeQuads * SectionsPerComponent;
-	if (Data.ResolutionX != Quads * InCountX + 1 || Data.ResolutionY != Quads * InCountY + 1)
+	const int32 TargetX = Quads * InCountX + 1;
+	const int32 TargetY = Quads * InCountY + 1;
+	if (static_cast<uint64>(TargetX) * TargetY >
+	    static_cast<uint64>((std::numeric_limits<int32>::max)()) / sizeof(uint16))
 	{
 		return false;
+	}
+	const bool bAdjustHeights = Data.ResolutionX != TargetX || Data.ResolutionY != TargetY;
+	TArray<uint16> AdjustedHeights;
+	if (bAdjustHeights)
+	{
+		// 미리보기의 GetImportHeight와 동일: 부족하면 마지막 행·열을 연장하고, 넘치면 잘라낸다.
+		AdjustedHeights.SetNum(TargetX * TargetY);
+		for (int32 Y = 0; Y < TargetY; ++Y)
+		{
+			const int32 SourceY = (std::min)(Y, Data.ResolutionY - 1);
+			for (int32 X = 0; X < TargetX; ++X)
+			{
+				const int32 SourceX = (std::min)(X, Data.ResolutionX - 1);
+				AdjustedHeights[Y * TargetX + X] = Data.Heights[SourceY * Data.ResolutionX + SourceX];
+			}
+		}
 	}
 	if (Data.HasSplatMap() && LandscapeMaterial &&
 	    (LandscapeMaterial->MaterialDomain != EMaterialDomain::Surface ||
@@ -41,7 +61,11 @@ bool ALandscape::ImportSampleData(FLandscapeSampleData&& Data, int32 SectionSize
 	}
 	LandscapeResources = std::move(Resources);
 	SampleData = std::move(Data);
-	Import(SampleData.Heights, SectionSizeQuads, SectionsPerComponent, InCountX, InCountY);
+	Import(bAdjustHeights ? AdjustedHeights : SampleData.Heights,
+	       SectionSizeQuads, SectionsPerComponent, InCountX, InCountY);
+	// SplatMap도 원본 높이의 범위를 기준으로 읽어 같은 위치에서 잘리고 가장자리가 연장되게 한다.
+	for (ULandscapeComponent* Component : LandscapeComponents)
+		Component->SetSplatReferenceResolution(SampleData.ResolutionX, SampleData.ResolutionY);
 	return true;
 }
 
