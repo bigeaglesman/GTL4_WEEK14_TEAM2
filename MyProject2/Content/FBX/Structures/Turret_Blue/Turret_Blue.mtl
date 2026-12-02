@@ -1,0 +1,29 @@
+newmtl Turret_Blue_Base
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Blue_Base.png
+
+newmtl Turret_Blue_Stage1
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Blue_Base.png
+
+newmtl Turret_Blue_Stage2
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Blue_Base.png
+
+newmtl Turret_Blue_Stage3
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Blue_Base.png
+
+newmtl Turret_Blue_Cloth1
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Blue_Base.png
+
+newmtl Turret_Blue_Cloth2
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Blue_Base.png

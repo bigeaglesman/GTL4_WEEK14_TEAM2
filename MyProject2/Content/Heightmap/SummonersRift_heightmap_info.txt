@@ -1,0 +1,6 @@
+resolution 1009x1009
+region_center_xy -7408.0 -7405.9
+region_size 14093.4
+z_min -300.00
+z_max 779.12
+UE Landscape Scale (fbx units 그대로 cm 가정): X=Y=13.982  Z=210.766

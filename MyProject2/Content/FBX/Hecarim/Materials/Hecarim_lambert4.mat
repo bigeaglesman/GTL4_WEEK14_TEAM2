@@ -1,0 +1,30 @@
+{
+  "BaseColor": {
+    "W": 1,
+    "X": 0.800000011920929,
+    "Y": 0.800000011920929,
+    "Z": 0.800000011920929
+  },
+  "BlendMode": "Opaque",
+  "FlipNormalY": false,
+  "MaterialDomain": "Surface",
+  "OpacityMaskClipValue": 0.3330000042915344,
+  "Properties": {},
+  "SamplerState": "LinearWrap",
+  "ShadingModel": "DefaultLit",
+  "Shininess": 32,
+  "SpecularColor": {
+    "X": 1,
+    "Y": 1,
+    "Z": 1
+  },
+  "Textures": [
+    "FBX/Hecarim/Textures/Hecarim_Diffuse.png",
+    ""
+  ],
+  "TwoSided": false,
+  "UVScrollSpeed": [
+    0,
+    0
+  ]
+}

@@ -1,0 +1,4 @@
+newmtl Portal_Base_Mat
+Kd 1 1 1
+d 1
+map_Kd ../../Terrain/EmberCaldera/Basalt.png

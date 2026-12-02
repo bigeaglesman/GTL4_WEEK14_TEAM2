@@ -1,0 +1,10 @@
+Lachlan McDonald, MagicaVoxel Shaders, Heightmap example
+https://github.com/lachlanmcdonald/magicavoxel-shaders/wiki/Heightmap#examples
+Source (heightmap-base.png)
+https://s3.amazonaws.com/misc.lachlanmcdonald.com/magicavoxel-shaders/0.13.0/heightmap-base.png
+Results reference (heightmap-blur0.png)
+https://s3.amazonaws.com/misc.lachlanmcdonald.com/magicavoxel-shaders/0.13.0/heightmap-blur0.png
+The example images and terrain adaptations are credited under Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International.
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+The source plane was rectified, sampled on a 126 x 126 grid, and quantized. The portal entrance was leveled for traversal. ResultTerrain.obj, CalderaHeight_R16.png and the derived landscape height data in PortalEmberVault.scene use the same license.
+VoxelPalette.png is a generated elevation ramp. Basalt.png, Obsidian.png, Melt.png and Veil.png were generated for the project.

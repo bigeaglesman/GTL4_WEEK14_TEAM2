@@ -1,0 +1,29 @@
+newmtl Turret_Red_Base
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Red_Base.png
+
+newmtl Turret_Red_Stage1
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Red_Base.png
+
+newmtl Turret_Red_Stage2
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Red_Base.png
+
+newmtl Turret_Red_Stage3
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Red_Base.png
+
+newmtl Turret_Red_Cloth1
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Red_Base.png
+
+newmtl Turret_Red_Cloth2
+Kd 1 1 1
+d 1
+map_Kd Textures/Turret_Red_Base.png

@@ -1,0 +1,4 @@
+newmtl Portal_Pillars_Mat
+Kd 1 1 1
+d 1
+map_Kd ../../Terrain/EmberCaldera/Obsidian.png
