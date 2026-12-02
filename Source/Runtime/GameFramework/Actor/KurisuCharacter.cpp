@@ -88,6 +88,7 @@ void AKurisuCharacter::BeginPlay()
 		const USkeletalMesh* Mesh = SkeletalMeshComponent->GetSkeletalMesh();
 		if (Mesh && Mesh->GetPath().find("FBX/Hecarim/") != FString::npos)
 			Anim->UseHecarimAnimations();
+		Anim->SpeedScale = MoveSpeedScale;
 		SkeletalMeshComponent->SetAnimInstance(Anim);
 	}
 }

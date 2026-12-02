@@ -58,6 +58,9 @@ public:
 	// 이 속도(cm/s) 이상일 때만 슬라이드한다
 	UPROPERTY(EditAnywhere)
 	float MinSlideSpeed = 200.0f;
+	// 걷기·달리기 속도 배율 (1 = 클립 기본 속도). 애니메이션 Blend Space 구간도 같이 늘어난다
+	UPROPERTY(EditAnywhere, meta=(ClampMin=0.1, ClampMax=10, Delta=0.1))
+	float MoveSpeedScale = 1.0f;
 	// 입력 방향으로 몸을 돌리는 속도 (deg/s). 거의 서 있을 때는 StandingTurnRate로 바로 돈다
 	UPROPERTY(EditAnywhere)
 	float TurnRate = 900.0f;

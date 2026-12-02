@@ -85,6 +85,13 @@ void UKurisuAnimInstance::NativeInitializeAnimation()
 		SlowRunSpeed = std::max(MixamoRootMotion::GetTravelSpeed(SlowRun), WalkSpeed + 1.0f);
 	if (Run && MixamoRootMotion::GetTravelSpeed(Run) > MinTravelSpeed)
 		RunSpeed = std::max(MixamoRootMotion::GetTravelSpeed(Run), SlowRunSpeed + 1.0f);
+	// 캐릭터별 이동 속도 배율. 샘플 위치도 같이 옮겨서 빨라진 속도에서도 같은 클립이 골라지게 한다
+	if (SpeedScale > 0.0f)
+	{
+		WalkSpeed *= SpeedScale;
+		SlowRunSpeed *= SpeedScale;
+		RunSpeed *= SpeedScale;
+	}
 
 	UBlendSpace1D* BlendSpace = NewObject<UBlendSpace1D>();
 	if (Idle)    BlendSpace->AddSample(Idle, FVector(0.0f, 0.0f, 0.0f));

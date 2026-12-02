@@ -107,6 +107,8 @@ public:
 	// Hecarim 메시용 클립·타이밍으로 바꾼다. 클립 경로를 읽는 NativeInitializeAnimation 전에(SetAnimInstance 전에) 불러야 한다.
 	// Hecarim 클립은 제자리 애니메이션이라 루트 모션 속도는 기본값(Walk/SlowRun/Run Speed)을 그대로 쓴다.
 	void UseHecarimAnimations();
+	// 걷기·달리기 속도 배율. 초기화(SetAnimInstance) 전에 캐릭터가 MoveSpeedScale로 넣는다
+	float SpeedScale = 1.0f;
 
 	// Locomotion 상태일 때만 받아들인다. 받아들였으면 true
 	bool RequestJump();
