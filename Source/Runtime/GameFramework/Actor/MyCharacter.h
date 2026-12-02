@@ -40,4 +40,17 @@ public:
 
 	USpringArmComponent* SpringArmComponent = nullptr;
 	UCameraComponent* CameraComponent = nullptr;
+
+	// 커서 모드(F9, 쿼터뷰) 시점 설정. 빙의할 때 AMyPlayerController가 읽는다. 씬마다 다르게 줄 수 있다
+	// 시작부터 커서 모드로 둘지
+	UPROPERTY(EditAnywhere)
+	bool bStartInQuarterView = false;
+	// 피치(+는 아래를 봄)와 요(도). 요는 화면 위쪽이 향하는 월드 방향이다
+	UPROPERTY(EditAnywhere)
+	float QuarterViewPitch = 60.0f;
+	UPROPERTY(EditAnywhere)
+	float QuarterViewYaw = 45.0f;
+	// 카메라가 캐릭터에서 떨어질 거리(cm)
+	UPROPERTY(EditAnywhere)
+	float QuarterViewArmLength = 1800.0f;
 };

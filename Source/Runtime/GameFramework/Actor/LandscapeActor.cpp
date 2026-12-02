@@ -3,6 +3,7 @@
 #include "Components/LandscapeComponent.h"
 #include "Landscape/LandscapeMaterialResources.h"
 #include "Render/Material.h"
+#include "Serialization/MathSerialization.h"
 
 #include <algorithm>
 
@@ -97,6 +98,12 @@ void ALandscape::Serialize(FStructuredArchive::FRecord Record)
 	// 부모가 Components 배열을 돌며 ULandscapeComponent를 만들고 각자의 높이까지 읽는다
 	Super::Serialize(Record);
 
+	// 텍스처 UV 타일 크기. FVector2는 UPROPERTY가 없어 직접 쓴다. 이 필드가 없는 이전 씬은 기본값(1000)을 쓴다
+	if (TOptional<FStructuredArchive::FSlot> Slot = Record.TryEnterField("TileWorldSize", true))
+		Slot.GetValue() << TileWorldSize;
+	if (TOptional<FStructuredArchive::FSlot> Slot = Record.TryEnterField("TilingOffset", true))
+		Slot.GetValue() << TilingOffset;
+
 	// 복제(PPF_Duplicate)는 이 시점에 컴포넌트가 아직 안 읽혔을 수 있으므로 PostDuplicate에서 한다
 	FArchive& Ar = Record.GetUnderlyingArchive();
 	if (Ar.IsLoading() && !Ar.HasAnyPortFlags(EPropertyPortFlags::PPF_Duplicate))
@@ -164,6 +171,16 @@ void ALandscape::RebuildFromComponents()
 		}
 		Comp->InitHeights(Comp->GetSectionBaseX(), Comp->GetSectionBaseY(), Q, GlobalHeights, ResX, ResY);
 	}
+
+	// 저장된 UV 타일 설정을 컴포넌트에 다시 나눠 준다. 값이 잘못됐으면 기본값으로 되돌린다
+	if (!FLandscapeUVParams::AreTilingSettingsValid(TileWorldSize, TilingOffset))
+	{
+		KRS_LOG(Warning, "Landscape '{}': TileWorldSize/TilingOffset 값이 잘못되어 기본값을 쓴다", GetName());
+		TileWorldSize = FVector2(1000.0f, 1000.0f);
+		TilingOffset = FVector2();
+	}
+	for (ULandscapeComponent* Comp : LandscapeComponents)
+		Comp->SetUVSettings(TileWorldSize, TilingOffset);
 
 	ComponentSizeQuads = Q;
 	ComponentCountX = (ResX - 1) / Q;

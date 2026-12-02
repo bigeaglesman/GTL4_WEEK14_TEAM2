@@ -56,6 +56,16 @@ void AMyPlayerController::ProcessPlayerInput(float DeltaTime)
 	UCameraModifier_Photo* Photo = GetPhotoModifier(false);
 	if (!Photo || !Photo->IsPhotoModeActive())
 	{
+		// 새로 조종하게 된 캐릭터의 쿼터뷰 설정(각도·거리·시작 모드)을 한 번 읽어 온다
+		if (const AMyCharacter* Source = Cast<AMyCharacter>(GetPawn()); Source && Source != QuarterViewSource)
+		{
+			QuarterViewSource = Source;
+			FixedViewRotation = FRotator(Source->QuarterViewPitch, Source->QuarterViewYaw, 0.0f);
+			FixedViewArmLength = Source->QuarterViewArmLength;
+			if (Source->bStartInQuarterView)
+				bShowMouseCursor = true;
+		}
+
 		// 커서 모드(F9)에서는 시점을 쿼터뷰 각도로 고정한다. 스프링암과 이동 방향이 ControlRotation을 따르므로 이것만 맞추면 된다.
 		if (bShowMouseCursor)
 		{

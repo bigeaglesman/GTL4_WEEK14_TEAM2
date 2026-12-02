@@ -39,6 +39,8 @@ private:
 	void UpdatePathFollowing(float DeltaTime);
 
 	float DefaultArmLength = -1.0f; // 커서 모드 밖의 스프링암 길이. 음수면 아직 못 읽음
+	// 쿼터뷰 설정을 마지막으로 읽어 온 캐릭터. 폰이 바뀌면 그 캐릭터의 설정을 다시 읽는다
+	const class AMyCharacter* QuarterViewSource = nullptr;
 	static constexpr int32 ClickMarkerSlotCount = 3;
 	class ADecalActor* ClickMarkers[ClickMarkerSlotCount] = {};
 	float ClickMarkerAges[ClickMarkerSlotCount] = {};
