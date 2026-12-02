@@ -102,12 +102,6 @@ void AMyPlayerController::InputAxis(EGameInputAxis Axis, float Delta)
 		GetPhotoModifier(false)->AdjustFocus(Delta / WheelNotch);
 }
 
-AMyPlayerController::AMyPlayerController()
-{
-	// 클릭 이동 게임이므로 마우스 커서를 항상 보인다 (UE 컨트롤러 Class Defaults의 Show Mouse Cursor)
-	bShowMouseCursor = true;
-}
-
 void AMyPlayerController::PickUnderCursor()
 {
 	// 지형 BodyInstance는 BlockAll이라 Visibility 채널도 막는다

@@ -83,7 +83,12 @@ void AKurisuCharacter::BeginPlay()
 
 	if (SkeletalMeshComponent->GetAnimBlueprintPath().empty() && !GetKurisuAnimInstance())
 	{
-		SkeletalMeshComponent->SetAnimInstance(NewObject<UKurisuAnimInstance>(SkeletalMeshComponent));
+		UKurisuAnimInstance* Anim = NewObject<UKurisuAnimInstance>(SkeletalMeshComponent);
+		// 메시에 맞는 클립 세트를 고른다 (클립 경로는 SetAnimInstance의 초기화에서 읽힌다)
+		const USkeletalMesh* Mesh = SkeletalMeshComponent->GetSkeletalMesh();
+		if (Mesh && Mesh->GetPath().find("FBX/Hecarim/") != FString::npos)
+			Anim->UseHecarimAnimations();
+		SkeletalMeshComponent->SetAnimInstance(Anim);
 	}
 }
 

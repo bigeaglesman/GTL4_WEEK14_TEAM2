@@ -11,7 +11,7 @@ enum class ECharacterMovementMode : uint8
 };
 
 // 입력 → 가속도 → 속도 → 이동 순으로 처리한다.
-// 바닥 판정은 캡슐 중심에서 아래로 쏘는 레이로 한다 (발 = 중심 - CapsuleHalfHeight).
+// 바닥 판정은 PhysX 구 스윕과 레이로 실제 충돌 표면을 검사한다 (발 = 중심 - CapsuleHalfHeight).
 // Actor 충돌이 꺼져 있으면 바닥 판정과 중력을 쓰지 않는다 (예전처럼 수평 이동만).
 UCLASS()
 class UCharacterMovementComponent : public UPawnMovementComponent
@@ -21,6 +21,7 @@ public:
 	UCharacterMovementComponent();
 	virtual void InitializeComponent() override;
 	virtual void TickComponent(float DeltaTime) override;
+	virtual bool MoveUpdatedComponent(const FVector& Delta, const FRotator& NewRotation, bool bSweep, FHitResult* Hit) override;
 
 	// 설정과 내부 계산 모두 Unreal과 같은 cm 기준이다 (cm/s, cm/s²).
 	// Velocity도 cm/s이므로 설정값과 직접 비교한다.
@@ -52,9 +53,12 @@ public:
 	// 공중에서 입력 가속을 얼마나 쓸지 (0~1, UE 3인칭 템플릿 0.35)
 	UPROPERTY(EditAnywhere)
 	float AirControl = 0.35f;
-	// 걷는 중 이 높이(cm)까지는 바닥을 따라 내려가고, 더 떨어지면 Falling이 된다
+	// 걷는 중 올라갈 수 있는 턱과 바닥을 따라 내려갈 수 있는 높이(cm)
 	UPROPERTY(EditAnywhere)
 	float MaxStepHeight = 45.0f;
+	// 이 각도(deg)보다 가파른 표면은 바닥으로 삼지 않는다.
+	UPROPERTY(EditAnywhere)
+	float WalkableFloorAngle = 45.0f;
 	// 낙하 속도 상한 (cm/s)
 	UPROPERTY(EditAnywhere)
 	float TerminalVelocity = 4000.0f;
@@ -88,8 +92,9 @@ protected:
 	void PhysFalling(float DeltaTime);
 	// 걷는 중 이동이 끝난 뒤 바닥에 발을 붙인다. 바닥이 없으면 Falling
 	void MaintainFloor();
-	// 캡슐 중심에서 아래로 (반높이 + ExtraDistance)만큼 바닥을 찾는다. Hit.Distance는 중심~바닥 거리
+	// 걸을 때는 MaxStepHeight 위에서부터 검사한다. Hit.Distance는 현재 중심~바닥 거리다.
 	bool FindFloor(float ExtraDistance, FHitResult& OutHit) const;
+	bool IsWalkableFloor(const FHitResult& Hit) const;
 	float GetCapsuleHalfHeight() const;
 	float GetCapsuleRadius() const;
 	// 바닥 판정을 쓸 수 있는지 (Actor 충돌이 켜져 있고 World가 있을 때)
@@ -98,8 +103,9 @@ protected:
 	// 공중에서는 루트 모션을 버린다 (착지할 때 한꺼번에 적용되지 않게)
 	void DiscardRootMotion();
 	// Sweep 이동. 막히면 표면을 따라 한 번 미끄러진다.
-	// 이동 스윕은 캡슐 중심의 구라서 (반높이 - 반지름)보다 낮은 턱에는 막히지 않고, 그런 턱은 MaintainFloor가 올려 준다 (UE의 StepUp 역할)
+	// 이동 자체도 PhysX 캡슐로 막는다. 낮은 턱은 높이·전방·착지 공간을 확인한 뒤 넘는다.
 	void SafeMoveWithSlide(const FVector& Delta, const FRotator& NewRotation);
+	bool TryStepUp(const FVector& Delta, const FRotator& NewRotation);
 
 	// UE: 이동이 끝난 뒤 회전을 갱신한다 (bOrientRotationToMovement)
 	void PhysicsRotation(float DeltaTime);

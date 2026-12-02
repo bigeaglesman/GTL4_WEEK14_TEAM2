@@ -10,7 +10,6 @@ class AMyPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
-	AMyPlayerController();
 	void Tick(float DeltaTime) override;
 	void ProcessPlayerInput(float DeltaTime) override;
 	void InputAxis(EGameInputAxis Axis, float Delta) override;

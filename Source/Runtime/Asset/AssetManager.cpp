@@ -288,6 +288,17 @@ URenderAsset* UAssetManager::FindOrLoadAsset(const FString& Path)
 	}
 
 	const FString* FoundSource = AssetPathMap.Find(Key);
+	if (!FoundSource && FFbxMeshBake::IsBakedPath(Key))
+	{
+		// 실행 중 추가된 FBX 바이너리도 씬에 저장된 경로로 열 수 있다.
+		const FString FilePath = FAssetUtils::ResolveAssetFilePath(Path);
+		std::error_code Error;
+		if (!FilePath.empty() && fs::is_regular_file(FPaths::FromUtf8(FilePath), Error))
+		{
+			RegisterAssetPath(Key, FilePath);
+			FoundSource = AssetPathMap.Find(Key);
+		}
+	}
 	if (FoundSource == nullptr)
 	{
 		// 프로젝트에 없으면 엔진 콘텐츠에서 찾는다. 프로젝트에 같은 경로의 파일이 있으면 그쪽이 먼저다.
