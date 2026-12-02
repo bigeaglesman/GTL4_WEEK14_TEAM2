@@ -213,6 +213,10 @@ public:
 	void Unload();
 
 	bool IsBuilt() const { return bIsBuilt; }
+	// Changes whenever the NavMesh does (build, load, PIE copy, unload). Unique across every
+	// FNavigationSystem in the process, so caches of NavMesh-derived data (the NAV SHOW debug mesh)
+	// can key on it alone. Unreal: ARecastNavMesh::RequestDrawingUpdate rebuilds its scene proxy.
+	uint64 GetDataVersion() const { return DataVersion; }
 	int32 GetNumAgents() const { return NavMeshes.Num(); }
 	const FNavAgentConfig* GetAgentConfig(int32 AgentIndex) const;
 
@@ -250,8 +254,10 @@ public:
 
 private:
 	const FNavMeshData* GetNavMeshData(int32 AgentIndex) const;
+	void MarkDataChanged();
 
 	TArray<FNavMeshData> NavMeshes;
 	bool bIsBuilt = false;
 	uint64 InputHash = 0;
+	uint64 DataVersion = 0;
 };

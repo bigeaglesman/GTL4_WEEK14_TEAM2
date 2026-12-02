@@ -437,6 +437,7 @@ ENavDataLoadResult FNavigationSystem::LoadNavData(const TArray<uint8>& Bytes)
 
 	InputHash = FileHash;
 	bIsBuilt = true;
+	MarkDataChanged();
 	return ENavDataLoadResult::Success;
 }
 

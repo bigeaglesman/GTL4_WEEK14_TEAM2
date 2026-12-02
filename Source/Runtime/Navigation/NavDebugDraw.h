@@ -27,8 +27,14 @@ namespace NavDebugDraw
 	extern bool bPathPartial;
 
 	// Boundary edges (bright) first, then detail triangle edges (dim): all of them if they fit in
-	// MaxLines, otherwise the triangles nearest ViewLocation. Logs one warning when lines are dropped.
+	// MaxLines, otherwise the triangles within NearTriangleRadius of ViewLocation (found through a grid,
+	// not a scan of every triangle). Logs one warning when lines are dropped.
 	void Draw(const UWorld* World, FLineBatcher* Lines, const FVector& ViewLocation, bool bShowNavMesh);
 	// Render graph pass with scene color/depth bound. NAV SHOW controls fill and existing lines.
 	void DrawOverlay(const UWorld* World, FRenderer* Renderer, const FSceneView& View);
+
+	// Draw and DrawOverlay share one cached FNavDebugMesh + GPU buffers per NavMesh, rebuilt only when
+	// FNavigationSystem::GetDataVersion() changes (like Unreal's FNavMeshSceneProxy). This frees them;
+	// the engine calls it at shutdown, before the render device goes away.
+	void ReleaseResources();
 }
