@@ -21,6 +21,40 @@ void UCharacterMovementComponent::InitializeComponent()
 	Super::InitializeComponent();
 }
 
+bool UCharacterMovementComponent::MoveUpdatedComponent(const FVector& Delta, const FRotator& NewRotation, bool bSweep, FHitResult* Hit)
+{
+	if (!UpdatedComponent)
+		return false;
+	if (!bSweep || !CanUseFloor() || Delta.SizeSquared() <= SMALL_NUMBER)
+		return Super::MoveUpdatedComponent(Delta, NewRotation, false, Hit);
+
+	FHitResult LocalHit;
+	FHitResult& Result = Hit ? *Hit : LocalHit;
+	const FVector Start = UpdatedComponent->GetWorldLocation();
+	UWorld* World = GetOwner()->GetWorld();
+	FCollisionQueryParams Params(GetOwner());
+	// 접촉 상태에서 다시 스윕할 때 수치 오차로 초기 겹침이 되지 않도록 1mm 여유를 둔다.
+	const float Radius = std::max(GetCapsuleRadius() - 0.1f, 0.1f);
+	const float HalfHeight = std::max(GetCapsuleHalfHeight() - 0.1f, Radius);
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius, HalfHeight);
+	auto Sweep = [&]()
+	{
+		return World->SweepSingleByChannel(Result, Start, Start + Delta, NewRotation.Quaternion(), ECC_Pawn, Shape, Params);
+	};
+	bool bBlocked = Sweep();
+	if (bBlocked && Result.bStartPenetrating && Result.ImpactNormal.Dot(Delta) >= 0.0f)
+	{
+		// 이미 겹친 표면에서 빠져나가는 이동만 허용한다. 다른 장애물은 다시 스윕해 검사한다.
+		Params.bFindInitialOverlaps = false;
+		bBlocked = Sweep();
+	}
+	FVector Destination = Start + Delta;
+	if (bBlocked)
+		Destination = Result.bStartPenetrating ? Start : Start + Delta * Result.Time + Result.ImpactNormal * 0.1f;
+	UpdatedComponent->SetWorldLocationAndRotation(Destination, NewRotation, false);
+	return !bBlocked;
+}
+
 void UCharacterMovementComponent::TickComponent(float DeltaTime)
 {
 	Super::TickComponent(DeltaTime);
@@ -108,21 +142,27 @@ void UCharacterMovementComponent::PhysFalling(float DeltaTime)
 		return;
 	}
 
-	// 내려가는 중: 이번 프레임에 발이 바닥을 지나치면 바닥 위에 세우고 착지
-	FHitResult Floor;
-	const float FallDistance = -DeltaZ;
-	if (FindFloor(FallDistance + KINDA_SMALL_NUMBER, Floor))
+	// 보행 가능한 바닥이 아니어도 충돌은 막아야 한다. 급경사에서 FindFloor 실패 후 관통하던 경로다.
+	const FVector Down(0.0f, 0.0f, DeltaZ);
+	FHitResult Hit;
+	if (MoveUpdatedComponent(Down, Rotation, true, &Hit))
+		return;
+	if (IsWalkableFloor(Hit))
 	{
-		const float Gap = Floor.Distance - GetCapsuleHalfHeight(); // 발과 바닥 사이 (음수면 이미 묻힘)
-		if (Gap <= FallDistance)
-		{
-			MoveUpdatedComponent(FVector(0.0f, 0.0f, -Gap), Rotation, false, nullptr);
-			ProcessLanded(Floor);
-			return;
-		}
+		ProcessLanded(Hit);
+		return;
 	}
-
-	MoveUpdatedComponent(FVector(0.0f, 0.0f, DeltaZ), Rotation, false, nullptr);
+	// 급경사는 Falling을 유지하고 표면을 따라 미끄러진다. 미끄러지는 이동도 충돌 검사한다.
+	HandleImpact(Hit, 0.0f, Down);
+	const FVector Normal = Hit.ImpactNormal;
+	const float IntoSurface = Velocity.Dot(Normal);
+	if (IntoSurface < 0.0f)
+		Velocity = Velocity - Normal * IntoSurface;
+	FVector Slide = ComputeSlideVector(Down, 1.0f - Hit.Time, Normal, Hit);
+	Slide.Z = std::min(Slide.Z, 0.0f);
+	FHitResult SlideHit;
+	if (Slide.SizeSquared() > SMALL_NUMBER && !MoveUpdatedComponent(Slide, Rotation, true, &SlideHit) && IsWalkableFloor(SlideHit))
+		ProcessLanded(SlideHit);
 }
 
 void UCharacterMovementComponent::MaintainFloor()
@@ -133,7 +173,7 @@ void UCharacterMovementComponent::MaintainFloor()
 	FHitResult Floor;
 	if (FindFloor(MaxStepHeight, Floor))
 	{
-		// 경사·계단을 따라 발을 바닥에 붙인다. 묻혀 있으면 위로 올린다
+		// FindFloor가 허용한 경사·턱 높이 안에서만 발을 바닥에 붙인다.
 		const float Gap = Floor.Distance - GetCapsuleHalfHeight();
 		// 내려갈 때는 스윕한다. 구가 못 본 계단 모서리에 캡슐 반구가 걸려 있으면 거기서 멈춘다
 		// (순간이동하면 모서리에 박혀 다음 이동이 모두 막힌다)
@@ -162,36 +202,62 @@ bool UCharacterMovementComponent::FindFloor(float ExtraDistance, FHitResult& Out
 	if (!CanUseFloor())
 		return false;
 
-	const FVector Start = UpdatedComponent->GetWorldLocation();
+	const FVector Center = UpdatedComponent->GetWorldLocation();
 	const float HalfHeight = GetCapsuleHalfHeight();
 	const float Extra = std::max(ExtraDistance, 0.0f);
+	const float StepUp = IsMovingOnGround() ? std::max(MaxStepHeight, 0.0f) : 0.0f;
+	const FVector Start = Center + FVector(0.0f, 0.0f, StepUp);
 	UWorld* World = GetOwner()->GetWorld();
-	const FRay Down(Start, FVector(0.0f, 0.0f, -1.0f));
-
-	// 캡슐 중심에서 캡슐보다 조금 가는 구를 아래로 쓸어 본다. 중심 레이 하나로는 캡슐 아래 반구가 걸친
-	// 계단 모서리를 못 보고 그 아래 바닥을 찾는다 (StepUp으로 올라선 직후 다시 끌어내려진다).
-	// 벽 옆에 붙어 서 있을 때 벽에 걸리지 않게 반지름을 줄인다
-	const float Radius = GetCapsuleRadius() * 0.9f;
-	if (Radius <= KINDA_SMALL_NUMBER || Radius >= HalfHeight)
+	FCollisionQueryParams Params(GetOwner());
+	Params.bFindInitialOverlaps = false;
+	auto AcceptFloor = [&](FHitResult Hit, float Radius) -> bool
 	{
-		// 반지름 0 Sweep = 아래 방향 레이. 메시는 AABB 윗면, 스킨드 메시는 삼각형에 닿는다
-		return World->SweepSingle(Down, HalfHeight + Extra, 0.0f, OutHit, GetOwner());
-	}
-
-	const float TraceLength = HalfHeight - Radius + Extra; // 구 바닥이 발 아래 Extra까지 내려간다
-	FHitResult SphereHit(1.0f);
-	if (World->SweepSingle(Down, TraceLength, Radius, SphereHit, GetOwner()) &&
-	    SphereHit.HitComponent && SphereHit.HitComponent->GetMeshData())
-	{
-		// Distance를 레이와 같은 뜻(중심~바닥)으로 맞춘다. 구 중심이 이동한 거리 + 반지름
-		SphereHit.Distance += Radius;
-		OutHit = SphereHit;
+		if (!IsWalkableFloor(Hit))
+			return false;
+		// 스윕 시작점의 높이와 구 반지름을 제거해 기존 중심~바닥 거리 규약으로 맞춘다.
+		Hit.Distance += Radius - StepUp;
+		if (HalfHeight - Hit.Distance > StepUp + 0.1f)
+			return false; // 높은 장애물이나 초기 겹침을 해소하려고 위로 순간이동하지 않는다.
+		OutHit = Hit;
 		return true;
+	};
+
+	// 렌더 메시의 확장 AABB가 아니라 공·지형의 실제 형상과 표면 법선을 검사한다.
+	const float Radius = GetCapsuleRadius();
+	if (Radius > KINDA_SMALL_NUMBER && Radius < HalfHeight)
+	{
+		const FVector End = Start - FVector(0.0f, 0.0f, HalfHeight - Radius + StepUp + Extra);
+		FHitResult SphereHit;
+		if (World->SweepSingleByChannel(SphereHit, Start, End, FQuat(), ECC_Pawn,
+		                                FCollisionShape::MakeSphere(Radius), Params))
+		{
+			if (AcceptFloor(SphereHit, Radius))
+				return true;
+			// 구가 낮은 턱의 모서리에 닿으면 스윕 법선은 기울어질 수 있다.
+			// 발 반경 안의 실제 윗면을 레이로 확인해 평평한 턱과 가파른 곡면을 구분한다.
+			if (!SphereHit.bStartPenetrating)
+			{
+				const FVector EdgeDirection = FVector(SphereHit.ImpactPoint.X - Center.X, SphereHit.ImpactPoint.Y - Center.Y, 0.0f).GetSafeNormal();
+				const FVector EdgeStart(SphereHit.ImpactPoint.X + EdgeDirection.X * 0.1f,
+				                        SphereHit.ImpactPoint.Y + EdgeDirection.Y * 0.1f, Start.Z);
+				const FVector EdgeEnd = EdgeStart - FVector(0.0f, 0.0f, HalfHeight + StepUp + Extra);
+				FHitResult EdgeHit;
+				if (World->LineTraceSingleByChannel(EdgeHit, EdgeStart, EdgeEnd, ECC_Pawn, Params) && AcceptFloor(EdgeHit, 0.0f))
+					return true;
+			}
+		}
 	}
 
-	// 메시 데이터가 없는 프록시(스킨드 메시 등)는 World::SweepSingle이 반지름을 무시하고 레이로만 판정한다.
-	// 그 결과에 반지름을 더하면 바닥 거리가 틀어지므로, 구가 못 맞혔거나 그런 프록시를 맞혔으면 레이로 다시 잰다.
-	return World->SweepSingle(Down, HalfHeight + Extra, 0.0f, OutHit, GetOwner());
+	// 구가 옆 장애물의 가파른 면에 닿았어도 발 바로 아래에 서 있을 바닥이 있는지 다시 확인한다.
+	FHitResult LineHit;
+	const FVector End = Start - FVector(0.0f, 0.0f, HalfHeight + StepUp + Extra);
+	return World->LineTraceSingleByChannel(LineHit, Start, End, ECC_Pawn, Params) && AcceptFloor(LineHit, 0.0f);
+}
+
+bool UCharacterMovementComponent::IsWalkableFloor(const FHitResult& Hit) const
+{
+	const float WalkableZ = std::cos(FMath::DegreesToRadians(std::clamp(WalkableFloorAngle, 0.0f, 89.0f)));
+	return Hit.bBlockingHit && !Hit.bStartPenetrating && Hit.ImpactNormal.Z >= WalkableZ;
 }
 
 float UCharacterMovementComponent::GetCapsuleRadius() const
@@ -341,18 +407,13 @@ void UCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, 
 
 void UCharacterMovementComponent::SafeMoveWithSlide(const FVector& Delta, const FRotator& NewRotation)
 {
-	const FVector Start = UpdatedComponent->GetWorldLocation();
 	FHitResult Hit(1.0f);
 	if (MoveUpdatedComponent(Delta, NewRotation, true, &Hit))
 		return;
 
-	// 시작부터 겹쳐 있던 표면(예: 캡슐이 묻힌 바닥)이 이동 방향을 막지 않으면 Sweep 없이 원래 Delta만큼 간다.
-	// MoveComponent가 막힌 위치에 법선 방향으로 살짝 밀어 두므로 그만큼을 빼서 Start + Delta에 맞춘다.
-	if (Hit.Time <= KINDA_SMALL_NUMBER && Hit.ImpactNormal.Dot(Delta) >= 0.0f)
-	{
-		MoveUpdatedComponent(Start + Delta - UpdatedComponent->GetWorldLocation(), NewRotation, false, nullptr);
+	if (IsMovingOnGround() && !Hit.bStartPenetrating && !IsWalkableFloor(Hit) &&
+	    std::abs(Delta.Z) <= KINDA_SMALL_NUMBER && TryStepUp(Delta * (1.0f - Hit.Time), NewRotation))
 		return;
-	}
 
 	HandleImpact(Hit, 0.0f, Delta);
 
@@ -362,7 +423,35 @@ void UCharacterMovementComponent::SafeMoveWithSlide(const FVector& Delta, const 
 	if (VDotN < 0.0f)
 		Velocity = Velocity - Normal * VDotN;
 
-	const FVector Slide = ComputeSlideVector(Delta, 1.0f - Hit.Time, Normal, Hit);
+	FVector Slide = ComputeSlideVector(Delta, 1.0f - Hit.Time, Normal, Hit);
+	if (!IsWalkableFloor(Hit) && Delta.Z <= 0.0f)
+		Slide.Z = std::min(Slide.Z, 0.0f); // 벽·급경사의 충돌 법선으로 위로 기어오르지 않는다.
 	if (Slide.SizeSquared() > SMALL_NUMBER)
 		MoveUpdatedComponent(Slide, NewRotation, true, &Hit);
+}
+
+bool UCharacterMovementComponent::TryStepUp(const FVector& Delta, const FRotator& NewRotation)
+{
+	if (MaxStepHeight <= 0.0f || Delta.SizeSquared() <= SMALL_NUMBER)
+		return false;
+	const FVector Start = UpdatedComponent->GetWorldLocation();
+	auto Restore = [&]()
+	{
+		MoveUpdatedComponent(Start - UpdatedComponent->GetWorldLocation(), NewRotation, false, nullptr);
+		return false;
+	};
+	FHitResult Hit;
+	if (!MoveUpdatedComponent(FVector(0.0f, 0.0f, MaxStepHeight), NewRotation, true, &Hit) ||
+	    !MoveUpdatedComponent(Delta, NewRotation, true, &Hit))
+		return Restore();
+	FHitResult Floor;
+	if (!FindFloor(MaxStepHeight, Floor))
+		return Restore();
+	const float Gap = Floor.Distance - GetCapsuleHalfHeight();
+	const float Rise = UpdatedComponent->GetWorldLocation().Z - Gap - Start.Z;
+	if (Rise < -0.1f || Rise > MaxStepHeight + 0.1f)
+		return Restore();
+	if (!MoveUpdatedComponent(FVector(0.0f, 0.0f, -Gap), NewRotation, true, &Hit) && !IsWalkableFloor(Hit))
+		return Restore();
+	return true;
 }

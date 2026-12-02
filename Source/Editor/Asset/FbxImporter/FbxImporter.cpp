@@ -402,11 +402,10 @@ namespace
 				return FbxCallback::eFailure;
 			try
 			{
+				// 변환 툴이 만든 FBX는 이름만 있고 내용이 빈 Video를 넣기도 한다. 임포트 전체를 막지 않고 건너뛰면
+				// ReadTexture가 FBX 폴더의 같은 이름 파일을 찾고, 없으면 경고만 남긴다.
 				if (!Name || !*Name || !Data || !Size)
-				{
-					State.Error = "FBX: empty embedded texture";
-					return FbxCallback::eFailure;
-				}
+					return FbxCallback::eHandled;
 				const FString Original = Key(Name);
 				if (State.Files.Contains(Original))
 					return FbxCallback::eHandled;

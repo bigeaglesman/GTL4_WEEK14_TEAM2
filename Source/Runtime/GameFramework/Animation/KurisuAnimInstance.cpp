@@ -28,6 +28,39 @@ namespace
 	}
 }
 
+void UKurisuAnimInstance::UseHecarimAnimations()
+{
+	// 임포터 규칙: 스택이 여러 개면 <FBX 이름>_<스택 이름 정리>.anim.bin ("hecarim_idle1.anm" → "hecarim_idle1_anm")
+	auto Clip = [](const char* Stack) { return FString("FBX/Hecarim/Hecarim_hecarim_") + Stack + "_anm.anim.bin"; };
+
+	IdleAnimationPath    = Clip("idle1");
+	WalkAnimationPath    = Clip("run");
+	SlowRunAnimationPath = Clip("run2");
+	RunAnimationPath     = Clip("run3");
+	JumpAnimationPath    = Clip("spell3");      // 점프 클립이 없어 짧은 도약 동작으로 대신한다
+	RollAnimationPath    = Clip("spell3run");   // 돌진
+	SlideAnimationPath   = Clip("spell4");      // 돌진 공격
+	JabAnimationPath     = Clip("attack1");
+	PunchAnimationPath   = Clip("attack2");
+
+	// attack1/2 (2.0s): 앞 0.6초 안에 휘두르고 나머지는 자세 복귀
+	JabStartTime = 0.0f;   JabComboTime = 0.6f;   JabHitStartTime = 0.25f;   JabHitEndTime = 0.45f;
+	PunchStartTime = 0.0f; PunchComboTime = 0.6f; PunchHitStartTime = 0.25f; PunchHitEndTime = 0.45f;
+
+	// spell3 (1.07s)
+	JumpStartTime = 0.0f;
+	JumpTakeoffTime = 0.15f;
+	JumpApexTime = 0.45f;
+	JumpLandTime = 0.8f;
+	JumpExitTime = 0.9f;
+
+	// spell3run (1.97s)
+	RollStartTime = 0.0f;
+	RollWindupEndTime = 0.1f;
+	RollRecoverStartTime = 1.6f;
+	RollMoveCancelTime = 1.2f;
+}
+
 void UKurisuAnimInstance::NativeInitializeAnimation()
 {
 	// UAnimInstance::InitializeAnimation이 매번 RootNode를 비우므로 그래프는 한 번만 만들고 RootNode만 다시 건다
@@ -44,9 +77,14 @@ void UKurisuAnimInstance::NativeInitializeAnimation()
 	UAnimSequence* Walk = LoadSequence(WalkAnimationPath);
 	UAnimSequence* SlowRun = LoadSequence(SlowRunAnimationPath);
 	UAnimSequence* Run = LoadSequence(RunAnimationPath);
-	if (Walk)    WalkSpeed = MixamoRootMotion::GetTravelSpeed(Walk);
-	if (SlowRun) SlowRunSpeed = std::max(MixamoRootMotion::GetTravelSpeed(SlowRun), WalkSpeed + 1.0f);
-	if (Run)     RunSpeed = std::max(MixamoRootMotion::GetTravelSpeed(Run), SlowRunSpeed + 1.0f);
+	// 제자리 클립(루트 모션 없음)은 잰 속도가 0에 가까우므로 기본값을 그대로 둔다
+	constexpr float MinTravelSpeed = 1.0f;
+	if (Walk && MixamoRootMotion::GetTravelSpeed(Walk) > MinTravelSpeed)
+		WalkSpeed = MixamoRootMotion::GetTravelSpeed(Walk);
+	if (SlowRun && MixamoRootMotion::GetTravelSpeed(SlowRun) > MinTravelSpeed)
+		SlowRunSpeed = std::max(MixamoRootMotion::GetTravelSpeed(SlowRun), WalkSpeed + 1.0f);
+	if (Run && MixamoRootMotion::GetTravelSpeed(Run) > MinTravelSpeed)
+		RunSpeed = std::max(MixamoRootMotion::GetTravelSpeed(Run), SlowRunSpeed + 1.0f);
 
 	UBlendSpace1D* BlendSpace = NewObject<UBlendSpace1D>();
 	if (Idle)    BlendSpace->AddSample(Idle, FVector(0.0f, 0.0f, 0.0f));
