@@ -30,6 +30,7 @@
 #include "Physics/Cloth/ClothScene.h"
 
 #include "Render/RealtimeGPUProfiler.h"
+#include "Navigation/NavDebugDraw.h"
 
 #include "UObject/UObjectGlobals.h"
 
@@ -329,6 +330,7 @@ void FEngineLoop::Exit()
 
 	// UAssetManager도 UObject이므로 일괄 삭제 전에 종료한다.
 	UAssetManager::Shutdown();
+	NavDebugDraw::ReleaseResources(); // NAV SHOW's cached GPU buffers, before the render device goes away
 	FRenderResourceManager::Shutdown();
 
 	DestroyAllObjectsExceptEngine();

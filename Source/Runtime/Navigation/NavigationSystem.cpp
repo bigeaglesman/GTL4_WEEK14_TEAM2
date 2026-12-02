@@ -10,9 +10,9 @@
 #include "DetourNavMeshQuery.h" // dtFreeNavMeshQuery (Unload), findNearestPoly (Step 5), findPath (Step 6), dtQueryFilter
 #include "DetourNode.h"         // dtNodePool (FindPath: closest reachable point for PartialPath)
 
+#include <atomic>
 #include <cfloat>
 #include <cmath>
-#include <cstring>
 
 namespace
 {
@@ -77,8 +77,9 @@ namespace
 	//    can index them directly), then each polygon's extra detail vertices.
 	//  - TriangleIndices: each polygon expanded into its detail triangles (the height-corrected
 	//    surface Detour itself uses for closestPointOnPoly), not the flat polygon fan.
-	//  - EdgeIndices: polygon edges with no neighbor (neis[j] == 0) = the NavMesh boundary, traced along
-	//    the detail triangle edges on them so the line follows the ground like the surface does.
+	//  - EdgeIndices: polygon edges with no neighbor (neis[j] == 0, or a tile portal with no link)
+	//    = the NavMesh boundary, traced along the detail triangle edges on them so the line follows
+	//    the ground like the surface does.
 	void AppendTileDebugMesh(const dtMeshTile& Tile, FNavDebugMesh& Out)
 	{
 		const dtMeshHeader& Header = *Tile.header;
@@ -128,11 +129,26 @@ namespace
 				                          : &Tile.detailVerts[(Detail.vertBase + K - Poly.vertCount) * 3];
 			};
 
+			// True if a runtime link (dtLink, made by addTile) leaves this polygon through edge j.
+			auto HasLinkOnEdge = [&Tile, &Poly](int32 j)
+			{
+				for (unsigned int k = Poly.firstLink; k != DT_NULL_LINK; k = Tile.links[k].next)
+				{
+					if (Tile.links[k].edge == j)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+
 			for (int32 j = 0; j < Poly.vertCount; ++j)
 			{
-				// 0 = no neighbor. Internal links store poly index + 1; DT_EXT_LINK marks a tile
-				// portal, which only appears with a tiled build (Step 9) and is not a wall.
-				if (Poly.neis[j] != 0)
+				// 0 = no neighbor. Internal links store poly index + 1: not a boundary.
+				// DT_EXT_LINK marks a tile portal (Step 9-2 tiled build): an edge on the tile side.
+				// It is a boundary only if addTile found nothing to connect it to (e.g. the neighbor
+				// tile is empty there or its floor is out of walkableClimb).
+				if (Poly.neis[j] != 0 && ((Poly.neis[j] & DT_EXT_LINK) == 0 || HasLinkOnEdge(j)))
 				{
 					continue;
 				}
@@ -242,6 +258,7 @@ bool FNavigationSystem::BuildNavigation(
 	// Step 9-1: saved in the .navdata header; a level load compares it with the loaded world's inputs.
 	InputHash = ComputeInputHash(TerrainLOD0, StaticMeshes, Agents);
 	bIsBuilt = true;
+	MarkDataChanged();
 	return true;
 }
 
@@ -370,6 +387,7 @@ ENavPathResult FNavigationSystem::FindPath(
 		{
 			float BestDistSqr = dtVdistSqr(PathEnd, EndPos);
 			const dtNodePool* Pool = Query.getNodePool();
+			const dtNode* BestNode = nullptr; // nullptr = Detour's own corridor is already the best
 			for (int32 i = 0; i < Pool->getNodeCount(); ++i)
 			{
 				const dtNode* Node = Pool->getNodeAtIdx(static_cast<unsigned int>(i + 1)); // 1-based
@@ -384,25 +402,47 @@ ENavPathResult FNavigationSystem::FindPath(
 				{
 					BestDistSqr = DistSqr;
 					BestRef = Node->id;
+					BestNode = Node;
 					dtVcopy(PathEnd, Candidate);
 				}
 			}
 
-			if (BestRef != Polys[NumPolys - 1])
+			if (BestNode)
 			{
-				// Second A* to a polygon we know is reachable (one extra query, only on PartialPath).
-				dtPolyRef BetterPolys[NavMaxPathPolys];
-				int32 NumBetter = 0;
-				const dtStatus BetterStatus = Query.findPath(StartRef, BestRef, StartPos, PathEnd, &Filter,
-				                                             BetterPolys, &NumBetter, NavMaxPathPolys);
-				if (dtStatusSucceed(BetterStatus) && NumBetter > 0 && BetterPolys[NumBetter - 1] == BestRef)
+				// The pool still holds the A* search tree: every node's pidx points to the node it was reached
+				// from, ending at the start node (pidx 0). Walking that chain gives the cheapest corridor
+				// Start -> BestRef found by this search, so no second findPath is needed. Same walk as Detour's
+				// private dtNavMeshQuery::getPathToNode. Each parent has a strictly lower g cost, so the chain
+				// is acyclic; the count guard only protects against a corrupted pool.
+				const int32 MaxChain = Pool->getNodeCount();
+				int32 Length = 0;
+				for (const dtNode* Cur = BestNode; Cur && Length <= MaxChain; Cur = Pool->getNodeAtIdx(Cur->pidx))
 				{
-					std::memcpy(Polys, BetterPolys, sizeof(dtPolyRef) * NumBetter);
-					NumPolys = NumBetter;
+					++Length;
 				}
-				else if (dtStatusFailed(Query.closestPointOnPoly(Polys[NumPolys - 1], EndPos, PathEnd, nullptr)))
+				if (Length > MaxChain)
 				{
-					return ENavPathResult::NoPath; // keep Detour's own partial corridor
+					return ENavPathResult::NoPath;
+				}
+
+				// Too long for Polys: keep the part from Start (like getPathToNode) by skipping the tail nodes.
+				const dtNode* Cur = BestNode;
+				for (int32 Skip = Length - NavMaxPathPolys; Skip > 0; --Skip)
+				{
+					Cur = Pool->getNodeAtIdx(Cur->pidx);
+				}
+				NumPolys = Length < NavMaxPathPolys ? Length : NavMaxPathPolys;
+				for (int32 i = NumPolys - 1; i >= 0; --i)
+				{
+					Polys[i] = Cur->id;
+					Cur = Pool->getNodeAtIdx(Cur->pidx);
+				}
+
+				// Cut corridor: it no longer ends on BestRef, so end on the last polygon it does contain.
+				if (Polys[NumPolys - 1] != BestRef &&
+				    dtStatusFailed(Query.closestPointOnPoly(Polys[NumPolys - 1], EndPos, PathEnd, nullptr)))
+				{
+					return ENavPathResult::NoPath;
 				}
 			}
 		}
@@ -472,7 +512,8 @@ void FNavigationSystem::GetNavMeshDebugData(FNavDebugMesh& OutDebugMesh, int32 A
 		return;
 	}
 
-	// One tile today (Step 3); the loop already covers a tiled build (Step 9).
+	// Every tile of the tiled build (Step 9-2). Rebuilt on each call: NavDebugDraw caches the result
+	// per GetDataVersion(), so NAV SHOW does not pay for this every frame.
 	const dtNavMesh& NavMesh = *Data->NavMesh;
 	for (int32 i = 0; i < NavMesh.getMaxTiles(); ++i)
 	{
@@ -497,4 +538,14 @@ void FNavigationSystem::Unload()
 	NavMeshes.Empty();
 	bIsBuilt = false;
 	InputHash = 0;
+	MarkDataChanged();
+}
+
+void FNavigationSystem::MarkDataChanged()
+{
+	// One counter for the whole process, not per instance: the editor world and its PIE copy hold
+	// equal NavMeshes in different objects, and an object freed and reallocated at the same address
+	// must not look unchanged. 64-bit, so it never wraps.
+	static std::atomic<uint64> LastVersion{0};
+	DataVersion = ++LastVersion;
 }
